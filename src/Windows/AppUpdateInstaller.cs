@@ -260,7 +260,7 @@ namespace GameShelf
                 {
                     updated.Refresh();
                     if (updated.HasExited) throw new IOException("The new build exited during startup.");
-                    if (updated.MainWindowHandle != IntPtr.Zero)
+                    if (updated.MainWindowHandle != IntPtr.Zero || HasRelaunchedLibrary(updated, target))
                     {
                         File.WriteAllText(Path.Combine(directory, Done), "");
                         return;
@@ -279,6 +279,31 @@ namespace GameShelf
                 throw;
             }
             finally { updated?.Dispose(); }
+        }
+
+        private static bool HasRelaunchedLibrary(Process restarted, string executable)
+        {
+            // Reduced tray memory opens the library in another process running the same executable.
+            int session = restarted.SessionId;
+            DateTime started = restarted.StartTime.ToUniversalTime();
+            var processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executable));
+            try
+            {
+                foreach (var process in processes)
+                {
+                    try
+                    {
+                        if (process.Id != restarted.Id && process.SessionId == session &&
+                            process.MainWindowHandle != IntPtr.Zero && process.StartTime.ToUniversalTime() >= started &&
+                            string.Equals(GameProcesses.ExecutablePath(process.Id), executable, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
+                    catch (InvalidOperationException) { }
+                    catch (Win32Exception) { }
+                }
+                return false;
+            }
+            finally { foreach (var process in processes) process.Dispose(); }
         }
 
         private static Process Start(string target, string args)
