@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.IO.MemoryMappedFiles;
 using System.Net.Http;
 using System.Runtime.Serialization;
 using System.Threading;
@@ -17,6 +18,7 @@ namespace GameShelf
     public partial class LibraryWindow
     {
         internal long LastTrayWorkingSet;
+        internal MemoryMappedViewAccessor TrayPolls;
         private bool libraryWasHidden;
 
         private void DeveloperLogoClick(object sender, MouseButtonEventArgs e)
@@ -41,13 +43,27 @@ namespace GameShelf
                 enabled => preferences.ShowTrayMemory = enabled);
             var memory = DeveloperNote("");
             var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
-            timer.Tick += delegate { memory.Text = DescribeTrayMemory(); };
+            timer.Tick += delegate
+            {
+                PollingDiagnostics.Record(PollSource.MemoryDisplay);
+                memory.Text = DescribeTrayMemory();
+            };
             var status = DeveloperNote("");
             status.Visibility = Visibility.Collapsed;
             AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
             var check = SmallButton("Check for updates (debug)");
             check.HorizontalAlignment = HorizontalAlignment.Left;
             check.Click += async delegate { await RunUpdateDiagnostics(check, status); };
+            var testUpdate = SmallButton(showTestUpdate ? "Hide test update" : "Test update button");
+            testUpdate.HorizontalAlignment = HorizontalAlignment.Left;
+            testUpdate.Margin = new Thickness(0, 10, 0, 0);
+            testUpdate.Click += delegate
+            {
+                showTestUpdate = !showTestUpdate;
+                RefreshUpdateButton();
+                testUpdate.Content = showTestUpdate ? "Hide test update" : "Test update button";
+                if (showTestUpdate) ClosePanel();
+            };
             var toast = SmallButton("Test toast notification");
             toast.HorizontalAlignment = HorizontalAlignment.Left;
             toast.Margin = new Thickness(0, 10, 0, 0);
@@ -62,9 +78,10 @@ namespace GameShelf
             feedback.Click += delegate { OpenFeatureRequest(); };
 
             var panel = new StackPanel { Children = {
+                CreatePollingDiagnostics(),
                 dragTargets,
                 DeveloperNote("Cyan shows reorder slots in Custom order, green shows grouping zones, and amber shows pin targets."),
-                frameTiming, trayMemory, memory, check, status, history, toast, feedback
+                frameTiming, trayMemory, memory, check, status, testUpdate, history, toast, feedback
             } };
             Action refreshMemory = delegate
             {
@@ -85,7 +102,7 @@ namespace GameShelf
             ShowPanel("Developer settings", new ScrollViewer {
                 Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-            }, dragTargets);
+            });
         }
 
         private CheckBox DeveloperToggle(string label, bool value, Action<bool> save)
@@ -101,6 +118,57 @@ namespace GameShelf
             var note = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) };
             note.SetResourceReference(ForegroundProperty, "AppMuted");
             return note;
+        }
+
+        private StackPanel CreatePollingDiagnostics()
+        {
+            var rows = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
+            rows.Children.Add(new TextBlock { Text = "Polling diagnostics", FontSize = 16,
+                FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
+            var sources = new[] {
+                (PollSource.ReleaseSignal, "GitHub release feed"),
+                (PollSource.ReleaseMetadata, "GitHub release details"),
+                (PollSource.SteamLibrary, "Steam library sync"),
+                (PollSource.EpicLibrary, "Epic Games library sync"),
+                (PollSource.Playtime, "Running games and playtime"),
+                (PollSource.Controller, "Controller input"),
+                (PollSource.LaunchTimeout, "Launch timeout"),
+                (PollSource.MemoryDisplay, "Tray memory display"),
+                (PollSource.TrayPlaytime, "Tray playtime tracking"),
+                (PollSource.TraySteamLibrary, "Tray Steam library sync"),
+                (PollSource.TrayEpicLibrary, "Tray Epic Games library sync"),
+                (PollSource.TrayWindowStatus, "Tray library process status")
+            };
+            var refresh = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
+            Action sample = delegate { };
+            foreach (var (source, label) in sources)
+            {
+                if (source >= PollSource.TrayPlaytime && TrayPolls == null) continue;
+                var row = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
+                row.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 10, 0) });
+                var value = new TextBlock { TextWrapping = TextWrapping.Wrap };
+                value.SetResourceReference(TextBlock.ForegroundProperty, "AppMuted");
+                Grid.SetColumn(value, 1);
+                row.Children.Add(value);
+                rows.Children.Add(row);
+                sample += delegate
+                {
+                    var poll = PollingDiagnostics.Read(source, TrayPolls);
+                    string detail = poll.Count == 0 ? "No polls yet" :
+                        $"{new DateTime(poll.Ticks, DateTimeKind.Utc).ToLocalTime():MMM d, HH:mm:ss.fff}  ·  {poll.Count:N0} polls";
+                    if (value.Text != detail) value.Text = detail;
+                };
+            }
+            refresh.Tick += delegate { sample(); };
+            rows.IsVisibleChanged += delegate
+            {
+                if (rows.IsVisible) { sample(); refresh.Start(); }
+                else refresh.Stop();
+            };
+            rows.Unloaded += delegate { refresh.Stop(); };
+            return rows;
         }
 
         private void OpenFeatureRequest()

@@ -439,10 +439,15 @@
                   <TextBlock x:Name="AppTitle" Text="AppDex" FontSize="24" FontWeight="Bold" FontFamily="{DynamicResource AppDisplayFont}" VerticalAlignment="Center"/>
                   <TextBlock x:Name="VersionLabel" Text="Beta" FontSize="11" VerticalAlignment="Center" Margin="8,2,0,0" Foreground="{DynamicResource AppMuted}"/>
                 </StackPanel>
-                <Button x:Name="UpdateAvailableButton" Content="Update available" Click="OpenAvailableUpdate"
-                    Style="{StaticResource ActionButton}" Visibility="Collapsed" VerticalAlignment="Center" FontSize="11"
-                    Margin="8,2,0,2" Padding="7,3" Background="{DynamicResource AppAccent}"
-                    Foreground="{DynamicResource AppAccentInk}" BorderBrush="{DynamicResource AppAccent}"/>
+                <Grid Margin="8,2,0,2" VerticalAlignment="Center" Visibility="{Binding Visibility, ElementName=UpdateAvailableButton}">
+                  <Button x:Name="UpdateAvailableButton" Content="Update available" Click="OpenAvailableUpdate"
+                      Style="{StaticResource ActionButton}" Visibility="Collapsed" FontSize="11"
+                      Padding="7,3" Background="{DynamicResource AppAccent}" RenderTransformOrigin="0.5,0.5"
+                      Foreground="{DynamicResource AppAccentInk}" BorderBrush="{DynamicResource AppAccent}">
+                    <Button.RenderTransform><ScaleTransform x:Name="UpdateButtonScale"/></Button.RenderTransform>
+                  </Button>
+                  <local:TileLaunchCue x:Name="UpdateRipple"/>
+                </Grid>
               </WrapPanel>
               <WrapPanel>
                 <TextBlock Text="by Spangblop" FontSize="11" Foreground="{DynamicResource AppMuted}" Margin="0,0,10,0"/>

@@ -16,9 +16,9 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("AppDex")]
 [assembly: AssemblyProduct("AppDex")]
-[assembly: AssemblyInformationalVersion("Beta 0.7.0")]
-[assembly: AssemblyVersion("0.7.0.0")]
-[assembly: AssemblyFileVersion("0.7.0.0")]
+[assembly: AssemblyInformationalVersion("Beta 0.7.1")]
+[assembly: AssemblyVersion("0.7.1.0")]
+[assembly: AssemblyFileVersion("0.7.1.0")]
 
 namespace GameShelf
 {
@@ -176,6 +176,7 @@ namespace GameShelf
                 var settings = new SettingsPane(preferences, QueuePreferences, delegate
                 {
                     AppAppearance.Apply(preferences, showWallpaper: IsVisible);
+                    RefreshUpdatePulse();
                     ApplyWindowChrome();
                     RenderLibrary();
                 }, Path.GetDirectoryName(catalog.PreferencesFile));
@@ -564,6 +565,7 @@ namespace GameShelf
 
         private void ExpireLaunches(long now)
         {
+            PollingDiagnostics.Record(PollSource.LaunchTimeout);
             foreach (var entry in pending.Where(entry => entry.Key.Launching && now >= entry.Value.Deadline).ToArray())
                 FinishLaunch(entry.Key, "Couldn't detect " + entry.Key.Name + " running.", error: true, keepDispatch: true);
             UpdateLaunchWatch();

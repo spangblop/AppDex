@@ -82,6 +82,7 @@ namespace GameShelf
             {
                 long now = clock.ElapsedMilliseconds;
                 if (now < scanAgainAt) return 0;
+                PollingDiagnostics.Record(PollSource.Controller);
                 if (XInputGetState(controller, out ControllerState state) == 0)
                     return ButtonMask(state.Buttons, state.LeftX, state.LeftY);
                 for (uint slot = 0; slot < 4; slot++)

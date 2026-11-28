@@ -19,7 +19,8 @@ namespace GameShelf
         private const string WindowArgument = "--reduced-memory-window";
         private const string ViewSignalPrefix = @"Local\AppDex.ReducedMemory.Window.";
         private const int TrayWorkingSetOffset = sizeof(long);
-        private const int SharedStatusSize = TrayWorkingSetOffset + sizeof(long);
+        internal const int TrayPollsOffset = TrayWorkingSetOffset + sizeof(long);
+        private const int SharedStatusSize = TrayPollsOffset + PollingDiagnostics.TrayBytes;
         private readonly string activityFile = Path.Combine(AppBuild.DataDirectory, "activity.json");
         private readonly int session;
         private readonly Forms.NotifyIcon tray;
@@ -192,7 +193,11 @@ namespace GameShelf
                 Record(false);
                 PollLibrarySync();
             }
-            else if (window.HasExited) WindowExited();
+            else
+            {
+                PollingDiagnostics.Record(PollSource.TrayWindowStatus, activityHandoff);
+                if (window.HasExited) WindowExited();
+            }
         }
 
         private void PollLibrarySync()
@@ -210,6 +215,7 @@ namespace GameShelf
         private async void RefreshStore<T>(string source, Func<T> scan, Action<GameCatalog, T> apply)
         {
             if (!syncingStores.Add(source)) return;
+            PollingDiagnostics.Record(source == "Steam" ? PollSource.TraySteamLibrary : PollSource.TrayEpicLibrary, activityHandoff);
             var target = catalog;
             try
             {
@@ -256,6 +262,7 @@ namespace GameShelf
                     activity = ActivityBook.Load(activityFile);
                     activity.ResumeSampling(TakeActivityHandoff(activityHandoff));
                 }
+                PollingDiagnostics.Record(PollSource.TrayPlaytime, activityHandoff);
                 long now = activity.ObserveLibrary(catalog.Games, session, out bool changed);
                 if (flush || changed || now - lastSave >= TimeSpan.FromSeconds(30).Ticks)
                 {

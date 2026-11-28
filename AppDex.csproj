@@ -71,6 +71,7 @@
     <Compile Include="src\Windows\DesktopHost.cs" />
     <Compile Include="src\Windows\ReducedMemoryTray.cs" />
     <Compile Include="src\Windows\AppUpdates.cs" />
+    <Compile Include="src\Windows\PollingDiagnostics.cs" />
     <Compile Include="src\Windows\AppUpdateInstaller.cs" />
     <Compile Include="src\Windows\InstallFolders.cs" />
     <Compile Include="src\Windows\LaunchHotkeys.cs" />

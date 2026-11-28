@@ -59,6 +59,7 @@ namespace GameShelf
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             var host = new DesktopHost { activityHandoff = activityHandoff };
             host.window.UpdateTrayCoordinator = owner;
+            host.window.TrayPolls = activityHandoff;
             host.window.LastTrayWorkingSet = ReducedMemoryTray.ReadLastTrayWorkingSet(activityHandoff);
             host.Run(app, signal, false, request);
         }
@@ -250,6 +251,7 @@ namespace GameShelf
                 book = ActivityBook.Load(file);
                 if (activityHandoff != null) book.ResumeSampling(ReducedMemoryTray.TakeActivityHandoff(activityHandoff));
             }
+            PollingDiagnostics.Record(PollSource.Playtime);
             return book.ObserveLibrary(window.Games, session, out changed);
         }
 

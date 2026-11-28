@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
@@ -44,6 +45,7 @@ namespace GameShelf
     internal static class AppUpdates
     {
         private const string Repository = "spangblop/AppDex";
+        private static readonly HttpClient ReleaseFeedClient = Client();
         private const int MaximumZip = 25 * 1024 * 1024, MaximumExecutable = 64 * 1024 * 1024;
         private static readonly Regex TagPattern = new Regex(@"\Av(?<version>[0-9]+\.[0-9]+\.[0-9]+)(?<channel>-beta|-preview)?\z");
         internal static Version CurrentVersion => typeof(AppUpdates).Assembly.GetName().Version;
@@ -71,6 +73,99 @@ namespace GameShelf
             [DataMember(Name = "browser_download_url")] public string Url { get; set; }
         }
 
+        internal sealed class Poller
+        {
+            private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(15);
+            private readonly HttpClient client;
+            private EntityTagHeaderValue signalTag;
+            private DateTimeOffset signalRetryAt, metadataRetryAt, metadataRefreshAt;
+            private AppUpdate available;
+
+            internal Poller(HttpClient client = null) { this.client = client ?? ReleaseFeedClient; }
+
+            internal async Task<AppUpdate> Check(CancellationToken token)
+            {
+                if (DateTimeOffset.UtcNow >= signalRetryAt)
+                {
+                    try
+                    {
+                        using (var request = new HttpRequestMessage(HttpMethod.Get, "https://github.com/" + Repository + "/releases.atom"))
+                        {
+                            if (signalTag != null) request.Headers.IfNoneMatch.Add(signalTag);
+                            PollingDiagnostics.Record(PollSource.ReleaseSignal);
+                            using (var response = await client.SendAsync(request, token).ConfigureAwait(false))
+                            {
+                                if (response.StatusCode != HttpStatusCode.NotModified)
+                                {
+                                    EnsureFeedSuccess(response);
+                                    var tag = response.Headers.ETag;
+                                    if (tag != null && !tag.Equals(signalTag)) metadataRefreshAt = DateTimeOffset.MinValue;
+                                    signalTag = tag;
+                                }
+                            }
+                        }
+                    }
+                    catch (Exception error) when (IsFeedFailure(error))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        signalRetryAt = RetryAt(error);
+                    }
+                }
+
+                var now = DateTimeOffset.UtcNow;
+                if (now < metadataRefreshAt || now < metadataRetryAt) return available;
+                try
+                {
+                    using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+                    {
+                        timeout.CancelAfter(TimeSpan.FromSeconds(25));
+                        available = await CheckReleasePages(client, BuildVersion, timeout.Token).ConfigureAwait(false);
+                    }
+                    metadataRefreshAt = DateTimeOffset.UtcNow + RefreshInterval;
+                }
+                catch (Exception error) when (IsFeedFailure(error))
+                {
+                    token.ThrowIfCancellationRequested();
+                    metadataRetryAt = RetryAt(error);
+                }
+                return available;
+            }
+
+            private static bool IsFeedFailure(Exception error) =>
+                error is HttpRequestException || error is OperationCanceledException || error is IOException || error is SerializationException;
+
+            private static DateTimeOffset RetryAt(Exception error)
+            {
+                var minimum = DateTimeOffset.UtcNow.AddMinutes(1);
+                return error is FeedThrottled throttled && throttled.RetryAt > minimum ? throttled.RetryAt : minimum;
+            }
+        }
+
+        private sealed class FeedThrottled : HttpRequestException
+        {
+            internal readonly DateTimeOffset RetryAt;
+            internal FeedThrottled(DateTimeOffset retryAt) : base("GitHub is limiting update checks.") { RetryAt = retryAt; }
+        }
+
+        private static void EnsureFeedSuccess(HttpResponseMessage response)
+        {
+            if (response.StatusCode == HttpStatusCode.Forbidden || (int)response.StatusCode == 429)
+            {
+                var retry = response.Headers.RetryAfter;
+                var now = DateTimeOffset.UtcNow;
+                var next = retry?.Date ?? now + (retry?.Delta ?? TimeSpan.FromMinutes(1));
+                if (response.Headers.TryGetValues("X-RateLimit-Remaining", out var remaining) && remaining.Contains("0") &&
+                    response.Headers.TryGetValues("X-RateLimit-Reset", out var reset) && long.TryParse(reset.FirstOrDefault(), out long seconds) &&
+                    seconds >= 0 && seconds <= DateTimeOffset.MaxValue.ToUnixTimeSeconds())
+                {
+                    var resetTime = DateTimeOffset.FromUnixTimeSeconds(seconds);
+                    if (resetTime > next) next = resetTime;
+                }
+                throw new FeedThrottled(next);
+            }
+            response.EnsureSuccessStatusCode();
+        }
+
         internal static async Task<AppUpdate> Check(CancellationToken token)
         {
             return await CheckFeed(CurrentVersion, token).ConfigureAwait(false);
@@ -83,23 +178,13 @@ namespace GameShelf
             return report;
         }
 
-        private static async Task<AppUpdate> CheckFeed(Version current, CancellationToken token, UpdateCheckReport report = null)
-        {
-            using (var client = Client())
-            {
-                client.DefaultRequestHeaders.CacheControl = new CacheControlHeaderValue { NoCache = true };
-                return await CheckReleasePages(client, current, token, report).ConfigureAwait(false);
-            }
-        }
+        private static Task<AppUpdate> CheckFeed(Version current, CancellationToken token, UpdateCheckReport report = null) =>
+            CheckReleasePages(ReleaseFeedClient, current, token, report);
 
         internal static async Task<AppRelease[]> GetHistory(CancellationToken token)
         {
             var releases = new List<AppRelease>();
-            using (var client = Client())
-            {
-                client.DefaultRequestHeaders.CacheControl = new CacheControlHeaderValue { NoCache = true };
-                await ReadReleasePages(client, stream => releases.AddRange(ReadReleases(stream)), token).ConfigureAwait(false);
-            }
+            await ReadReleasePages(ReleaseFeedClient, stream => releases.AddRange(ReadReleases(stream)), token).ConfigureAwait(false);
             return releases.OrderByDescending(release => release.Version).ThenBy(release => release.Tag, StringComparer.Ordinal).ToArray();
         }
 
@@ -116,17 +201,21 @@ namespace GameShelf
             const string feedUrl = "https://api.github.com/repos/" + Repository + "/releases?per_page=30&page=";
             for (int page = 1; ; page++)
             {
-                using (var response = await client.GetAsync(feedUrl + page.ToString(CultureInfo.InvariantCulture), token)
-                    .ConfigureAwait(false))
+                using (var request = new HttpRequestMessage(HttpMethod.Get, feedUrl + page.ToString(CultureInfo.InvariantCulture)))
                 {
-                    response.EnsureSuccessStatusCode();
-                    using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                        read(stream);
+                    request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+                    PollingDiagnostics.Record(PollSource.ReleaseMetadata);
+                    using (var response = await client.SendAsync(request, token).ConfigureAwait(false))
+                    {
+                        EnsureFeedSuccess(response);
+                        using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                            read(stream);
 
-                    // Use GitHub's pagination signal while keeping requests pinned to the release endpoint.
-                    if (!response.Headers.TryGetValues("Link", out var links) ||
-                        !links.Any(link => Regex.IsMatch(link, @">\s*;\s*rel=""next""")))
-                        return;
+                        // Use GitHub's pagination signal while keeping requests pinned to the release endpoint.
+                        if (!response.Headers.TryGetValues("Link", out var links) ||
+                            !links.Any(link => Regex.IsMatch(link, @">\s*;\s*rel=""next""")))
+                            return;
+                    }
                 }
             }
         }

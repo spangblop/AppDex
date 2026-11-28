@@ -1,13 +1,11 @@
 using System;
 using System.Diagnostics;
-using System.IO;
-using System.Net.Http;
-using System.Runtime.Serialization;
 using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace GameShelf
@@ -16,50 +14,122 @@ namespace GameShelf
     {
         private readonly DispatcherTimer updateTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMinutes(15)
+            Interval = TimeSpan.FromSeconds(15)
         };
+        private readonly DispatcherTimer updatePulseTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(2.5)
+        };
+        private readonly AppUpdates.Poller updatePoller = new AppUpdates.Poller();
+        private CancellationTokenSource updateCheck;
         private AppUpdate availableUpdate;
         internal Process UpdateTrayCoordinator;
-        private bool checkingForUpdate, installingUpdate, updatesClosed;
+        private bool installingUpdate, updatesClosed, showTestUpdate;
+        private bool UpdateWindowVisible => !updatesClosed && IsVisible && WindowState != WindowState.Minimized;
+        private bool CanCheckUpdates => UpdateWindowVisible && !AppBuild.IsPreview && !installingUpdate;
 
         internal void StartUpdateChecks()
         {
-            if (AppBuild.IsPreview) return;
             updateTimer.Tick += delegate { CheckUpdateFeed(); };
-            Closed += delegate { updatesClosed = true; updateTimer.Stop(); };
-            updateTimer.Start();
-            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CheckUpdateFeed));
+            updatePulseTimer.Tick += delegate { PlayUpdatePulse(); };
+            IsVisibleChanged += delegate { RefreshUpdateActivity(); };
+            StateChanged += delegate { RefreshUpdateActivity(); };
+            PanelLayer.IsVisibleChanged += delegate { RefreshUpdatePulse(); };
+            Closed += delegate { updatesClosed = true; RefreshUpdateActivity(); };
+            RefreshUpdateActivity();
+        }
+
+        private void RefreshUpdateActivity()
+        {
+            if (!CanCheckUpdates)
+            {
+                updateTimer.Stop();
+                updateCheck?.Cancel();
+            }
+            else if (!updateTimer.IsEnabled)
+            {
+                updateTimer.Start();
+                if (updateCheck == null)
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CheckUpdateFeed));
+            }
+            RefreshUpdatePulse();
         }
 
         private async void CheckUpdateFeed()
         {
-            if (checkingForUpdate || installingUpdate || updatesClosed) return;
-            checkingForUpdate = true;
-            try
+            if (!CanCheckUpdates || updateCheck != null) return;
+            using (var check = new CancellationTokenSource())
             {
-                using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25)))
+                updateCheck = check;
+                try
                 {
-                    var update = await AppUpdates.Check(timeout.Token);
-                    if (!updatesClosed && !installingUpdate) SetAvailableUpdate(update);
+                    var update = await updatePoller.Check(check.Token);
+                    if (!check.IsCancellationRequested && CanCheckUpdates) SetAvailableUpdate(update);
+                }
+                catch (OperationCanceledException) when (check.IsCancellationRequested) { }
+                finally
+                {
+                    updateCheck = null;
+                    if (check.IsCancellationRequested && CanCheckUpdates)
+                        _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CheckUpdateFeed));
                 }
             }
-            catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException ||
-                error is IOException || error is SerializationException)
-            {
-                // A failed background check will retry on the next tick.
-            }
-            finally { checkingForUpdate = false; }
         }
 
         private void SetAvailableUpdate(AppUpdate update)
         {
+            if (ReferenceEquals(availableUpdate, update)) return;
             availableUpdate = update;
-            UpdateAvailableButton.Visibility = update == null ? Visibility.Collapsed : Visibility.Visible;
-            UpdateAvailableButton.ToolTip = update == null ? null : "AppDex " + update.Version.ToString(3);
+            RefreshUpdateButton();
+        }
+
+        private void RefreshUpdateButton()
+        {
+            UpdateAvailableButton.Visibility = showTestUpdate || availableUpdate != null ? Visibility.Visible : Visibility.Collapsed;
+            UpdateAvailableButton.ToolTip = showTestUpdate ? "Test update" :
+                availableUpdate == null ? null : "AppDex " + availableUpdate.Version.ToString(3);
+            RefreshUpdatePulse();
+        }
+
+        private void RefreshUpdatePulse()
+        {
+            if (!UpdateWindowVisible || installingUpdate || PanelLayer.IsVisible ||
+                UpdateAvailableButton.Visibility != Visibility.Visible || preferences.Appearance.Motion <= 0)
+            {
+                updatePulseTimer.Stop();
+                UpdateRipple.Clear();
+                UpdateButtonScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                UpdateButtonScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            }
+            else if (!updatePulseTimer.IsEnabled)
+            {
+                updatePulseTimer.Start();
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(PlayUpdatePulse));
+            }
+        }
+
+        private void PlayUpdatePulse()
+        {
+            if (!updatePulseTimer.IsEnabled) return;
+            UpdateRipple.Play(preferences.Appearance, preferences.Appearance.ControlCorner, LaunchAnimation.Ripple, durationMilliseconds: 620);
+            var swell = Motion(1, 1.07, 200);
+            swell.AutoReverse = true;
+            UpdateButtonScale.BeginAnimation(ScaleTransform.ScaleXProperty, swell);
+            UpdateButtonScale.BeginAnimation(ScaleTransform.ScaleYProperty, swell);
         }
 
         private void OpenAvailableUpdate(object sender, RoutedEventArgs e)
         {
+            if (showTestUpdate)
+            {
+                var done = SmallButton("End test");
+                done.HorizontalAlignment = HorizontalAlignment.Left;
+                done.Click += delegate { showTestUpdate = false; RefreshUpdateButton(); ClosePanel(); };
+                var message = new TextBlock { Text = "This is a preview of the update button.",
+                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) };
+                ShowPanel("Test update", new StackPanel { Children = { message, done } }, done);
+                return;
+            }
             ShowUpdatePanel(availableUpdate);
         }
 
@@ -119,6 +189,7 @@ namespace GameShelf
             {
                 if (installingUpdate || QuitRequested == null) return;
                 installingUpdate = true;
+                RefreshUpdateActivity();
                 UpdateAvailableButton.IsEnabled = later.IsEnabled = install.IsEnabled = false;
                 status.SetResourceReference(ForegroundProperty, "AppMuted");
                 status.Text = selectedRelease == null ? "Checking for the latest AppDex release…" : "Preparing the selected build…";
@@ -177,6 +248,7 @@ namespace GameShelf
                     {
                         installingUpdate = false;
                         UpdateAvailableButton.IsEnabled = later.IsEnabled = install.IsEnabled = true;
+                        RefreshUpdateActivity();
                     }
                 }
             };

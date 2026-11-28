@@ -40,21 +40,21 @@ namespace GameShelf
 
         internal static void Clear(Button tile) { Find(tile)?.Clear(); }
 
-        internal void Play(AppearanceOptions options, double? cornerRadius = null)
+        internal void Play(AppearanceOptions options, double? cornerRadius = null, LaunchAnimation? effect = null, int? durationMilliseconds = null)
         {
             Clear();
-            if (options.LaunchCue == LaunchAnimation.Off || options.Motion <= 0 || !IsVisible) return;
-            animation = options.LaunchCue;
+            animation = effect ?? options.LaunchCue;
+            if (animation == LaunchAnimation.Off || options.Motion <= 0 || !IsVisible) return;
             corners = cornerRadius ?? options.TileCorner;
             accent = TryFindResource("AppHoverGlow") is Color color ? color : Colors.LightGreen;
             if (animation == LaunchAnimation.Streak) streak = StreakBrush(accent);
-            double duration = (animation == LaunchAnimation.Ripple ? 380 : animation == LaunchAnimation.Pulse ? 270 : 330) * options.Motion;
+            double duration = (durationMilliseconds ?? (animation == LaunchAnimation.Ripple ? 380 : animation == LaunchAnimation.Pulse ? 270 : 330)) * options.Motion;
             BeginAnimation(ProgressProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(Math.Max(85, duration))) {
                 FillBehavior = FillBehavior.Stop
             });
         }
 
-        private void Clear()
+        internal void Clear()
         {
             BeginAnimation(ProgressProperty, null);
             streak = null;

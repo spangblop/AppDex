@@ -79,7 +79,11 @@ namespace GameShelf
             int revision = syncRevision;
             try
             {
-                var result = await Task.Run(scan);
+                var result = await Task.Run(() =>
+                {
+                    PollingDiagnostics.Record(source == "Steam" ? PollSource.SteamLibrary : PollSource.EpicLibrary);
+                    return scan();
+                });
                 if (revision != syncRevision || tileDrag != null || pressedTile != null || DrawerContent.Content is ImportPane) return;
                 if (apply(result)) CommitPreferences();
                 syncErrors.Remove(source);
