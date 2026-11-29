@@ -66,7 +66,7 @@ namespace GameShelf
 
         private void PollLibrarySync()
         {
-            if (tileDrag != null || pressedTile != null || DrawerContent.Content is ImportPane) return;
+            if (backupBusy || tileDrag != null || pressedTile != null || DrawerContent.Content is ImportPane) return;
             if (preferences.SyncSteam && !syncingStores.Contains("Steam"))
                 RefreshStore("Steam", SteamLocation.ScanInstalled, result => result.Scan != null && catalog.SyncSteam(result.Scan, result.Client));
             if (preferences.SyncEpic && !syncingStores.Contains("Epic Games"))
@@ -84,7 +84,7 @@ namespace GameShelf
                     PollingDiagnostics.Record(source == "Steam" ? PollSource.SteamLibrary : PollSource.EpicLibrary);
                     return scan();
                 });
-                if (revision != syncRevision || tileDrag != null || pressedTile != null || DrawerContent.Content is ImportPane) return;
+                if (revision != syncRevision || backupBusy || tileDrag != null || pressedTile != null || DrawerContent.Content is ImportPane) return;
                 if (apply(result)) CommitPreferences();
                 syncErrors.Remove(source);
             }

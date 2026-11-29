@@ -192,6 +192,10 @@
                     Margin="4,5,4,0" TextWrapping="Wrap" Foreground="{DynamicResource AppMuted}"/>
               </StackPanel>
             </Border>
+            <Border x:Name="EasterEggCard" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
+              <CheckBox x:Name="EasterEggToggle" Content="Activate &quot;???&quot;" Style="{StaticResource SettingSwitch}"
+                  Checked="ChangeEasterEgg" Unchecked="ChangeEasterEgg"/>
+            </Border>
           </StackPanel>
         </ScrollViewer>
       </TabItem>

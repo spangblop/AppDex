@@ -21,6 +21,7 @@
     <Reference Include="System.Core" />
     <Reference Include="System.Net.Http" />
     <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
     <Reference Include="System.Runtime.Serialization" />
     <Reference Include="System.Xml" />
     <Reference Include="System.Windows.Forms" />
@@ -36,8 +37,12 @@
     <Compile Include="src\Views\LibraryWindow.Drag.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.PinDrag.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Panels.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.Tools.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.Activity.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Developer.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.EasterEgg.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Library\LibraryPreferences.cs" />
+    <Compile Include="src\Library\LibraryBackup.cs" />
     <Compile Include="src\Windows\AppBuild.cs" />
     <Compile Include="src\Library\PreferenceWriter.cs" />
     <Compile Include="src\Views\Controls\LibraryScrollViewer.cs" />
@@ -88,6 +93,7 @@
     <Resource Include="Assets\*.jpg" />
     <Resource Include="Assets\AppDex.ico" />
     <Resource Include="Assets\AppDexMark.png" />
+    <Resource Include="Assets\secret_mask.png" />
     <EmbeddedResource Include="Assets\Sounds\*.wav">
       <LogicalName>AppDex.Sounds.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>

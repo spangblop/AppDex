@@ -34,7 +34,7 @@ namespace GameShelf
                 else if (focused is ButtonBase button && button.IsEnabled)
                     button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button));
                 else if (focused is ComboBox picker && picker.IsEnabled) picker.IsDropDownOpen = !picker.IsDropDownOpen;
-                else if (Shell.IsEnabled && !MenuLayer.IsVisible) visible.FirstOrDefault()?.Focus();
+                else if (Shell.IsEnabled && !MenuLayer.IsVisible) (visible.FirstOrDefault() ?? easterEggTile)?.Focus();
                 return;
             }
 
@@ -53,13 +53,14 @@ namespace GameShelf
                 (Keyboard.FocusedElement as FrameworkElement)?.BringIntoView();
                 return;
             }
-            if (Shell.IsEnabled && !MenuLayer.IsVisible && !visible.Any(tile => tile.IsKeyboardFocusWithin))
-                visible.FirstOrDefault()?.Focus();
+            if (Shell.IsEnabled && !MenuLayer.IsVisible && !Covers.Children.OfType<Button>().Any(tile => tile.IsKeyboardFocusWithin))
+                (visible.FirstOrDefault() ?? easterEggTile)?.Focus();
         }
 
         private bool MoveBetweenCards(FocusNavigationDirection direction)
         {
-            var cards = visible.Concat(Pinned.Children.OfType<Button>()).Where(button => button.IsVisible && button.IsEnabled).ToArray();
+            var cards = Covers.Children.OfType<Button>().Concat(Pinned.Children.OfType<Button>())
+                .Where(button => button.IsVisible && button.IsEnabled).ToArray();
             var current = cards.FirstOrDefault(button => button.IsKeyboardFocusWithin);
             if (current == null) return false;
             bool horizontal = direction == FocusNavigationDirection.Left || direction == FocusNavigationDirection.Right;

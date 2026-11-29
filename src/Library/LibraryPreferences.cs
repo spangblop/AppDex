@@ -8,6 +8,7 @@ using System.Runtime.Serialization.Json;
 namespace GameShelf
 {
     internal enum StartupMode { LaunchApp, LaunchInTray, None }
+    internal enum EasterEggState { Hidden, Unlocked, Armed, Triggered }
 
     [DataContract]
     internal sealed class AppGroup
@@ -43,6 +44,8 @@ namespace GameShelf
         [DataMember(EmitDefaultValue = false)] public bool ShowDragFrameTiming;
         [DataMember(EmitDefaultValue = false)] public bool ShowTrayMemory;
         [DataMember(EmitDefaultValue = false)] public bool UiSoundsEnabled;
+        [DataMember(EmitDefaultValue = false)] public EasterEggState EasterEgg;
+        [DataMember(EmitDefaultValue = false)] private bool profileUpdatedFor073 = true;
         [DataMember(EmitDefaultValue = false)] public int? QuickLaunchModifiers;
         [DataMember(EmitDefaultValue = false)] public int? QuickLaunchKey;
         [DataMember(EmitDefaultValue = false)] public bool SyncSteam;
@@ -50,6 +53,7 @@ namespace GameShelf
         [DataMember] public List<string> Order = new List<string>();
         [DataMember] public List<string> Pins = new List<string>();
         [DataMember] public List<AppGroup> Groups = new List<AppGroup>();
+        [DataMember(EmitDefaultValue = false)] public List<string> DiceBlacklist = new List<string>();
 
         internal bool ReducedTrayMemory
         {
@@ -75,6 +79,13 @@ namespace GameShelf
                         if (prefs.Appearance == null) prefs.Appearance = AppAppearance.Defaults(prefs.Style);
                         prefs.Appearance.Normalize();
                         prefs.Style = 0;
+                        if (!prefs.profileUpdatedFor073)
+                        {
+                            prefs.EasterEgg = EasterEggState.Hidden;
+                            prefs.profileUpdatedFor073 = true;
+                        }
+                        prefs.DiceBlacklist = (prefs.DiceBlacklist ?? new List<string>())
+                            .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
                         if (!(prefs.Scale >= 0.75 && prefs.Scale <= 1.5)) prefs.Scale = 1;
                         prefs.Accent = AppAppearance.Hex(AppAppearance.ReadColor(prefs.Accent));
                         if (prefs.blueAccentMigrated && prefs.Accent == "#5094FF")
@@ -133,6 +144,7 @@ namespace GameShelf
             preview.Presets = Presets.Select(preset => preset.Copy()).ToList();
             preview.Order = new List<string>(Order);
             preview.Pins = new List<string>(Pins);
+            preview.DiceBlacklist = new List<string>(DiceBlacklist);
             preview.Groups = Groups.Select(g => new AppGroup {
                 Id = g.Id, Name = g.Name, Open = g.Open, Apps = new List<string>(g.Apps) }).ToList();
             return preview;

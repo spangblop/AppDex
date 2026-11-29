@@ -14,6 +14,7 @@ namespace GameShelf
         internal event Action<AppearanceTarget> HighlightChanged;
         internal event Action LibrarySyncChanged;
         internal event Action UiSoundsChanged;
+        internal event Action EasterEggChanged;
         internal Func<int, int, string> RegisterQuickShortcut;
         internal event Action ShortcutManagerRequested;
 
@@ -36,6 +37,11 @@ namespace GameShelf
             UiSoundsToggle.IsChecked = preferences.UiSoundsEnabled;
             SteamSyncToggle.IsChecked = preferences.SyncSteam;
             EpicSyncToggle.IsChecked = preferences.SyncEpic;
+            if (preferences.EasterEgg == EasterEggState.Unlocked || preferences.EasterEgg == EasterEggState.Armed)
+            {
+                EasterEggCard.Visibility = Visibility.Visible;
+                EasterEggToggle.IsChecked = preferences.EasterEgg == EasterEggState.Armed;
+            }
             if (AppBuild.IsPreview) LibrarySyncCard.Visibility = TrayMemorySettings.Visibility = Visibility.Collapsed;
             editor = new AppearanceEditor(preferences, apply, save, dataDirectory);
             editor.HighlightChanged += target => HighlightChanged?.Invoke(target);
@@ -97,6 +103,14 @@ namespace GameShelf
             AfterLaunchWarning.Visibility = preferences.QuitAfterLaunch ? Visibility.Visible : Visibility.Collapsed;
             OnCloseWarning.Visibility = preferences.QuitOnWindowClose ? Visibility.Visible : Visibility.Collapsed;
             ConfirmQuitToggle.Visibility = OnCloseWarning.Visibility;
+        }
+
+        private void ChangeEasterEgg(object sender, RoutedEventArgs e)
+        {
+            if (refreshing || EasterEggCard.Visibility != Visibility.Visible) return;
+            preferences.EasterEgg = EasterEggToggle.IsChecked == true ? EasterEggState.Armed : EasterEggState.Unlocked;
+            save();
+            EasterEggChanged?.Invoke();
         }
 
         private void ChangeTrayMemory(object sender, RoutedEventArgs e)

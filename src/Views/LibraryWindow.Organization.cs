@@ -83,6 +83,7 @@ namespace GameShelf
             tiles.Clear();
             visible.Clear();
             visibleIds.Clear();
+            easterEggTile = null;
         }
 
         private void RenderArrangement(Dictionary<string, Game> all)
@@ -129,14 +130,21 @@ namespace GameShelf
                     : Games.OrderByDescending(game => game.Launches).ThenByDescending(game => game.PlayTicks);
                 foreach (var game in ordered.Where(game => matching.Contains(game.Id))) AddTile(game);
             }
-            bool showSyncIntro = all.Count == 0 && catalog.LoadError == null && !AppBuild.IsPreview;
+            bool hasEasterEgg = preferences.EasterEgg == EasterEggState.Armed || fadingEasterEggTile != null;
+            bool showEasterEgg = hasEasterEgg && group == null && source == null && terms.Length == 0;
+            if (showEasterEgg)
+            {
+                AddEasterEggTile();
+                shown++;
+            }
+            bool showSyncIntro = all.Count == 0 && !hasEasterEgg && catalog.LoadError == null && !AppBuild.IsPreview;
             EmptyLibraryIntro.Visibility = showSyncIntro ? Visibility.Visible : Visibility.Collapsed;
             LibraryScroll.Visibility = showSyncIntro ? Visibility.Collapsed : Visibility.Visible;
             if (showSyncIntro) RefreshEmptyLibrarySync();
-            if (visible.Count == 0 && !showSyncIntro) Covers.Children.Add(new TextBlock {
-                Text = all.Count == 0 ? "Add an app or import a library to get started." : "No matching apps",
+            if (shown == 0 && !showSyncIntro) Covers.Children.Add(new TextBlock {
+                Text = all.Count == 0 && !hasEasterEgg ? "Add an app or import a library to get started." : "No matching apps",
                 FontSize = 19, Margin = new Thickness(4, 19, 0, 0), TextWrapping = TextWrapping.Wrap });
-            int count = group == null ? all.Count : group.Apps.Count;
+            int count = group == null ? all.Count + (hasEasterEgg ? 1 : 0) : group.Apps.Count;
             CountText.Text = shown == count ? AppCount(count) : shown + " of " + AppCount(count);
             ViewTitle.Text = group == null ? "Library" : group.Name;
             BackToLibrary.Visibility = group == null ? Visibility.Collapsed : Visibility.Visible;
@@ -328,6 +336,7 @@ namespace GameShelf
             var items = new List<MenuChoice> {
                 new MenuChoice(app.Playing ? "Resume app" : "Open app", () => Launch(app)),
                 new MenuChoice("Edit app…", () => Edit(app)),
+                new MenuChoice("Play history…", () => OpenGamePlayHistory(app)),
                 new MenuChoice(preferences.Pins.Contains(app.Id) ? "Unpin app" : "Pin app", () =>
                 {
                     if (!preferences.Pins.Remove(app.Id)) preferences.Pins.Add(app.Id);
@@ -338,6 +347,8 @@ namespace GameShelf
                 new MenuChoice("Launch profile: " + profile.Name, () => LaunchChoice(app, profile))));
             if (preferences.Sort == 2 && preferences.GroupOf(app.Id) != null)
                 items.Add(new MenuChoice("Move to library", () => { preferences.Ungroup(app.Id); CommitPreferences(); }));
+            if (!app.IsWebsite) items.Add(new MenuChoice(preferences.DiceBlacklist.Contains(app.Id) ? "Include in dice rolls" : "Exclude from dice rolls",
+                () => SetDiceExcluded(app, !preferences.DiceBlacklist.Contains(app.Id))));
             items.Add(new MenuChoice("Remove from AppDex…", () => RequestRemoval(app)));
             return items.ToArray();
         }
@@ -427,6 +438,7 @@ namespace GameShelf
                 AppTitle.FontSize = available >= 320 ? options.HeadingSize - 2 : Math.Min(19, options.HeadingSize - 2);
                 AppMark.Visibility = available >= 265 ? Visibility.Visible : Visibility.Collapsed;
                 TotalPlaytimeLabel.Text = available >= 295 ? "Total playtime" : "Playtime";
+                CountText.Visibility = workspace >= 255 ? Visibility.Visible : Visibility.Collapsed;
                 Drawer.Width = Math.Min(490, available);
             }
             ResizeTiles();
@@ -446,6 +458,11 @@ namespace GameShelf
             {
                 tile.Width = tileWidth;
                 tile.Height = tileHeight;
+            }
+            if (easterEggTile != null)
+            {
+                easterEggTile.Width = tileWidth;
+                easterEggTile.Height = tileHeight;
             }
         }
     }

@@ -27,6 +27,39 @@
         <DropShadowEffect Color="{DynamicResource AppHoverGlow}" ShadowDepth="0" BlurRadius="{DynamicResource AppGlowBlur}" Opacity="1"/>
       </Setter.Value></Setter>
     </Style>
+    <Style x:Key="EasterEggButton" TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FontFamily" Value="{DynamicResource AppTileFont}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid x:Name="TileSurface">
+              <Border x:Name="HoverGlow" Style="{StaticResource TileGlow}" CornerRadius="{DynamicResource AppGlowCorner}"/>
+              <Border x:Name="Frame" Background="{DynamicResource AppTileSurface}" BorderBrush="{DynamicResource AppEdge}"
+                  BorderThickness="{DynamicResource AppTileOutline}" CornerRadius="{DynamicResource AppTileCorner}">
+                <Grid>
+                  <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                  <Image x:Name="ArtworkSurface" Source="pack://application:,,,/AppDex;component/Assets/secret_mask.png"
+                      Stretch="Uniform" Margin="6,6,6,0"/>
+                  <TextBlock Grid.Row="1" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
+                      Foreground="{DynamicResource AppText}" FontSize="{DynamicResource AppTileTitleSize}" FontWeight="Bold" Margin="10,4,10,7"/>
+                </Grid>
+              </Border>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AppAccent}"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AppAccent}"/>
+                <Setter TargetName="Frame" Property="BorderThickness" Value="3"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="CoverButton" TargetType="Button">
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FontFamily" Value="{DynamicResource AppTileFont}"/>
@@ -406,12 +439,15 @@
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <WrapPanel x:Name="HeaderControls" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
-            <StackPanel Visibility="{DynamicResource AppPlaytimeVisibility}" Margin="0,0,13,0" VerticalAlignment="Center"
-                ToolTip="Total tracked playtime for all apps in your library">
-              <TextBlock x:Name="TotalPlaytimeLabel" Text="Total playtime" FontSize="11" TextAlignment="Right" Foreground="{DynamicResource AppMuted}"/>
-              <TextBlock x:Name="TotalPlaytime" Text="0h 00m" FontSize="15" FontWeight="Bold" TextAlignment="Right"
-                  Foreground="{DynamicResource AppAccentText}"/>
-            </StackPanel>
+            <Button x:Name="ActivityButton" Visibility="{DynamicResource AppPlaytimeVisibility}" Margin="0,0,10,0"
+                Style="{StaticResource ActionButton}" Background="Transparent" BorderBrush="Transparent" Padding="5,1"
+                VerticalAlignment="Center" Click="OpenActivity" ToolTip="View play history and activity" AutomationProperties.Name="View activity">
+              <StackPanel>
+                <TextBlock x:Name="TotalPlaytimeLabel" Text="Total playtime" FontSize="11" TextAlignment="Right" Foreground="{DynamicResource AppMuted}"/>
+                <TextBlock x:Name="TotalPlaytime" Text="0h 00m" FontSize="15" FontWeight="Bold" TextAlignment="Right"
+                    Foreground="{DynamicResource AppAccentText}"/>
+              </StackPanel>
+            </Button>
             <StackPanel Margin="0,0,13,0" VerticalAlignment="Center">
               <TextBlock Text="Launch on startup" FontSize="11" Foreground="{DynamicResource AppMuted}" Margin="0,0,0,2"/>
               <ComboBox x:Name="StartupPicker" Width="115" Height="28" AutomationProperties.Name="Launch on startup"
@@ -483,6 +519,15 @@
           <DockPanel Margin="0,0,0,10">
             <Button x:Name="BackToLibrary" DockPanel.Dock="Left" Style="{StaticResource ActionButton}" Content="←" Width="31" Height="31"
                 Margin="0,0,9,0" Padding="0" Visibility="Collapsed" Click="GoHome" AutomationProperties.Name="Back to library" ToolTip="Back to library"/>
+            <Button x:Name="DiceButton" DockPanel.Dock="Right" Style="{StaticResource ActionButton}" Width="34" Height="32"
+                Margin="7,0,0,0" Padding="5" VerticalAlignment="Center" Click="OpenDice"
+                AutomationProperties.Name="Pick a random game" ToolTip="Pick a random game">
+              <Path Stretch="Uniform" Width="18" Height="18" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                  StrokeThickness="1.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  Data="M 2,2 L 16,2 16,16 2,16 Z M 5.4,5.4 L 5.6,5.4 M 12.4,5.4 L 12.6,5.4 M 8.9,9 L 9.1,9 M 5.4,12.6 L 5.6,12.6 M 12.4,12.6 L 12.6,12.6"/>
+            </Button>
+            <ToggleButton x:Name="ToolsButton" DockPanel.Dock="Right" Content="Tools" Style="{StaticResource DropdownMenuButton}"
+                Height="32" Margin="9,0,0,0" VerticalAlignment="Center" Click="OpenToolsMenu" AutomationProperties.Name="Tools"/>
             <TextBlock x:Name="CountText" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource AppMuted}" Margin="9,0,0,0"/>
             <TextBlock x:Name="ViewTitle" Text="Library" FontSize="{DynamicResource AppHeadingSize}" FontWeight="Bold" FontFamily="{DynamicResource AppDisplayFont}"
                 TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>

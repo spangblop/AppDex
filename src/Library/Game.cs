@@ -32,6 +32,10 @@ namespace GameShelf
         public long PlayTicks { get; private set; }
         public bool Playing { get; private set; }
         public bool Launching { get; private set; }
+        public string LiveSession { get; private set; }
+        private string expectedSessionProfile;
+        private DateTime expectedProfileUntil;
+        internal string RequestedSessionProfile => expectedProfileUntil >= DateTime.UtcNow ? expectedSessionProfile : null;
         public bool? IsInstalled { get; private set; }
         public string Statistics { get; private set; }
         public string PlatformStatus { get; private set; }
@@ -198,6 +202,28 @@ namespace GameShelf
             string platform = active ? Platform + "  ·  PLAYING" : Platform;
             if (PlatformStatus != platform) { PlatformStatus = platform; Changed("PlatformStatus"); }
         }
+
+        internal void UpdatePlaySession(GameActivity activity)
+        {
+            string text = "";
+            if (activity?.Current != null)
+            {
+                var elapsed = TimeSpan.FromTicks(activity.Current.Duration);
+                text = "Playing for " + (elapsed.TotalHours >= 1 ? FormatPlaytime(activity.Current.Duration) :
+                    elapsed.Minutes + "m " + elapsed.Seconds.ToString("00") + "s");
+            }
+            if (LiveSession == text) return;
+            LiveSession = text;
+            Changed(nameof(LiveSession));
+        }
+
+        internal void ExpectSession(LaunchProfile profile)
+        {
+            expectedSessionProfile = profile?.Name ?? "Default";
+            expectedProfileUntil = DateTime.UtcNow.AddSeconds(25);
+        }
+
+        internal void ClearExpectedSession() => expectedSessionProfile = null;
 
         internal static string FormatPlaytime(decimal ticks)
         {

@@ -81,7 +81,8 @@ namespace GameShelf
                 CreatePollingDiagnostics(),
                 dragTargets,
                 DeveloperNote("Cyan shows reorder slots in Custom order, green shows grouping zones, and amber shows pin targets."),
-                frameTiming, trayMemory, memory, check, status, testUpdate, history, toast, feedback
+                frameTiming, trayMemory, memory, check, status, testUpdate, history, toast, feedback,
+                CreateEasterEggDeveloperToggle(feedback)
             } };
             Action refreshMemory = delegate
             {

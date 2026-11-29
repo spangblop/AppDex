@@ -42,6 +42,12 @@ namespace GameShelf
                     if (!atSignIn) signal.Set();
                     return;
                 }
+                try { LibraryBackup.ApplyPending(AppBuild.DataDirectory); }
+                catch (Exception error)
+                {
+                    MessageBox.Show("Couldn't restore the AppDex backup. " + error.Message, AppBuild.Name);
+                    if (!Directory.Exists(AppBuild.DataDirectory)) return;
+                }
                 var preferences = LibraryPreferences.Load(Path.Combine(AppBuild.DataDirectory, "preferences.json"));
                 if (preferences.ReducedTrayMemory && !AppBuild.IsPreview)
                     ReducedMemoryTray.Run(signal, atSignIn, preferences);
@@ -103,6 +109,7 @@ namespace GameShelf
                 window.QuitRequested += quit;
                 window.ResetActivityRequested += ResetGameActivity;
                 window.WebsiteOpened += RecordWebsiteOpen;
+                window.SaveActivityRequested += () => book?.Save(file);
                 window.ValidateGameShortcut = (game, modifiers, key) => hotkeys.Validate(window.Games, game, modifiers, key);
                 window.ValidateGameShortcuts = (game, draft) => hotkeys.ValidateDraft(window.Games, game, draft);
                 window.ResumeGame = ResumeRunningGame;
@@ -135,7 +142,8 @@ namespace GameShelf
                 timer.Tick += delegate
                 {
                     Record(false);
-                    if (reducedMemoryRequest != null && !exiting && !window.IsVisible && quickLaunch == null && !window.HasPendingLaunch)
+                    if (reducedMemoryRequest != null && !exiting && !window.IsVisible && quickLaunch == null &&
+                        !window.HasPendingLaunch && !window.HasBackupOperation)
                     {
                         exiting = true;
                         app.Shutdown(ReducedMemoryTray.SleepExitCode);

@@ -16,9 +16,9 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("AppDex")]
 [assembly: AssemblyProduct("AppDex")]
-[assembly: AssemblyInformationalVersion("Beta 0.7.2")]
-[assembly: AssemblyVersion("0.7.2.0")]
-[assembly: AssemblyFileVersion("0.7.2.0")]
+[assembly: AssemblyInformationalVersion("Beta 0.7.3")]
+[assembly: AssemblyVersion("0.7.3.0")]
+[assembly: AssemblyFileVersion("0.7.3.0")]
 
 namespace GameShelf
 {
@@ -38,6 +38,7 @@ namespace GameShelf
         internal event Action QuitRequested;
         internal event Action<Game> ResetActivityRequested;
         internal event Action<Game> WebsiteOpened;
+        internal event Action SaveActivityRequested;
         internal event Action GameShortcutsChanged;
         internal event Action<string> HiddenLaunchError;
         internal Func<Game, int, int, string> ValidateGameShortcut;
@@ -103,7 +104,7 @@ namespace GameShelf
             AppAppearance.Apply(preferences, showWallpaper: false);
             InitializeComponent();
             headerDropdowns = new Control[] { StartupPicker, SortPicker, SourcePicker, PreviewSortButton, PreviewSourceButton,
-                ImportButton, AddGameButton };
+                ImportButton, AddGameButton, ToolsButton, DiceButton };
             Title = AppBuild.Name;
             BuildNumber.Content = "Build " + AppUpdates.CurrentVersion.ToString(3);
             if (AppBuild.IsPreview)
@@ -183,6 +184,7 @@ namespace GameShelf
                 settings.Closed += ClosePanel;
                 settings.HighlightChanged += HighlightAppearance;
                 settings.LibrarySyncChanged += UpdateLibrarySync;
+                settings.EasterEggChanged += RenderLibrary;
                 settings.RegisterQuickShortcut = RegisterQuickShortcut;
                 settings.ShortcutManagerRequested += ShowShortcutManager;
                 settings.UiSoundsChanged += delegate
@@ -383,6 +385,7 @@ namespace GameShelf
 
         internal void ShowActivity(ActivityBook book)
         {
+            trackedActivity = book;
             bool resort = false;
             foreach (Game game in Games)
             {
@@ -391,6 +394,7 @@ namespace GameShelf
                 resort |= (preferences.Sort == 0 && game.Launches != activity.Launches) ||
                     (preferences.Sort == 1 && game.PlayTicks / TimeSpan.TicksPerMinute != activity.PlayTicks / TimeSpan.TicksPerMinute);
                 game.UpdateStatistics(activity.Launches, activity.PlayTicks, activity.Active.Length > 0);
+                game.UpdatePlaySession(activity);
             }
             activityOrderDirty |= resort;
             if (activityOrderDirty && tileDrag == null) RenderLibrary();
@@ -497,6 +501,7 @@ namespace GameShelf
             if (pending.ContainsKey(game) || (lastClick.TryGetValue(game, out previous) && now - previous < 2000))
                 return;
             lastClick[game] = now;
+            if (!game.IsWebsite) game.ExpectSession(profile);
             var attempt = new PendingLaunch { Number = ++latestRequest, Deadline = now + LaunchTimeoutMilliseconds };
             pending.Add(game, attempt);
             game.SetLaunching(true);
@@ -523,6 +528,7 @@ namespace GameShelf
                     if (!pending.TryGetValue(game, out PendingLaunch current) || !ReferenceEquals(current, attempt)) return;
                     if (failure != null)
                     {
+                        game.ClearExpectedSession();
                         FinishLaunch(game, LaunchFailureMessage(game, profile, failure), error: true);
                         return;
                     }

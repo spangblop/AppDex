@@ -25,6 +25,12 @@
               <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" MaxWidth="320"/>
                 <TextBlock Text="{Binding SourceStatus}" FontSize="11"/>
+                <TextBlock Text="{Binding LiveSession}" FontSize="11" Foreground="{DynamicResource AppAccentText}">
+                  <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                    <DataTrigger Binding="{Binding LiveSession}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                    <DataTrigger Binding="{Binding LiveSession}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                  </Style.Triggers></Style></TextBlock.Style>
+                </TextBlock>
               </StackPanel>
             </DockPanel>
             <DataTemplate.Triggers>

@@ -1,0 +1,233 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Microsoft.Win32;
+
+namespace GameShelf
+{
+    public partial class LibraryWindow
+    {
+        private const string BackupFilter = "AppDex backup (*.appdexbackup)|*.appdexbackup";
+        private readonly Random dice = new Random();
+        private string lastDicePick;
+        private bool backupBusy;
+        internal bool HasBackupOperation => backupBusy;
+        private string ProfileFolder => Path.GetDirectoryName(catalog.PreferencesFile);
+
+        private void OpenToolsMenu(object sender, RoutedEventArgs e) =>
+            ShowMenu(ToolsButton, null, true,
+                new MenuChoice("Backup and restore", OpenBackupPanel),
+                new MenuChoice("Dice blacklist", OpenDiceBlacklist),
+                new MenuChoice("Activity", () => OpenActivity(null, null)));
+
+        private void OpenBackupPanel()
+        {
+            var status = ToolsNote("");
+            var export = ToolButton("Export backup");
+            var restore = ToolButton("Restore backup");
+            export.Click += async delegate
+            {
+                if (backupBusy) return;
+                var picker = new SaveFileDialog { Filter = BackupFilter, FileName = "AppDex backup.appdexbackup" };
+                if (picker.ShowDialog(this) != true) return;
+                backupBusy = true;
+                export.IsEnabled = restore.IsEnabled = false;
+                status.Text = "Saving backup…";
+                try
+                {
+                    FlushPreferences();
+                    SaveActivityRequested?.Invoke();
+                    await Task.Run(() => LibraryBackup.Export(ProfileFolder, picker.FileName));
+                    status.Text = "Backup saved.";
+                    Announce(status.Text);
+                }
+                catch (Exception error) { status.Text = "Couldn't save the backup. " + error.Message; }
+                finally { backupBusy = false; export.IsEnabled = restore.IsEnabled = true; }
+            };
+            restore.Click += delegate
+            {
+                if (backupBusy) return;
+                var picker = new OpenFileDialog { Filter = BackupFilter };
+                if (picker.ShowDialog(this) == true) ConfirmBackupRestore(picker.FileName);
+            };
+            ShowPanel("Backup and restore", new StackPanel { Children = {
+                ToolsNote("Export your apps, artwork, settings, hotkeys, and playtime to an AppDex backup."),
+                new WrapPanel { Children = { export, restore } }, status
+            } });
+        }
+
+        private void ConfirmBackupRestore(string file)
+        {
+            var status = ToolsNote("");
+            var restore = ToolButton("Restore and close AppDex");
+            var cancel = ToolButton("Cancel", OpenBackupPanel);
+            restore.Click += async delegate
+            {
+                if (backupBusy) return;
+                backupBusy = true;
+                restore.IsEnabled = cancel.IsEnabled = false;
+                status.Text = "Checking backup…";
+                try
+                {
+                    await Task.Run(() => LibraryBackup.StageRestore(ProfileFolder, file));
+                    QuitRequested?.Invoke();
+                }
+                catch (Exception error) { status.Text = "Couldn't restore the backup. " + error.Message; }
+                finally { backupBusy = false; restore.IsEnabled = cancel.IsEnabled = true; }
+            };
+            ShowPanel("Restore AppDex backup", new StackPanel { Children = {
+                ToolsNote("AppDex will use this backup when you reopen it. The current profile will be kept in a separate folder."),
+                new WrapPanel { Children = { cancel, restore } }, status
+            } }, cancel);
+        }
+
+        private async void OpenDice(object sender, RoutedEventArgs e)
+        {
+            var status = ToolsNote("Looking for installed games…");
+            var content = new StackPanel { Children = { status } };
+            ShowPanel("Pick a random game", content);
+            var candidates = Games.Where(CanEnterRoll).ToArray();
+            if (candidates.Length == 0) { ShowDiceResult(candidates); return; }
+
+            try
+            {
+                var installed = await Task.Run(() => InstalledDiceGames(candidates));
+                if (panelOpen && ReferenceEquals(DrawerContent.Content, content)) ShowDiceResult(installed);
+            }
+            catch (Exception error)
+            {
+                status.Text = "Couldn't check installed games. " + error.Message;
+                content.Children.Add(ToolButton("Edit blacklist", OpenDiceBlacklist));
+            }
+        }
+
+        private bool CanEnterRoll(Game game) => !game.IsWebsite && !game.Playing && !game.Launching &&
+            !preferences.DiceBlacklist.Contains(game.Id);
+
+        private static Game[] InstalledDiceGames(Game[] candidates)
+        {
+            var steam = candidates.Any(game => game.SteamId != 0) ? SteamLocation.ScanInstalled().Scan : null;
+            var steamIds = new HashSet<uint>(steam?.Titles.Select(title => title.AppId) ?? Enumerable.Empty<uint>());
+            return candidates.Where(game =>
+            {
+                if (game.SteamId != 0) return steamIds.Contains(game.SteamId) ||
+                    (steam == null || steam.Unreadable > 0) && game.IsInstalled == true;
+                if (game.Custom || game.Settings.EpicUri != null) return File.Exists(game.Settings.Executable);
+                return InstallFolders.Resolve(game, game.Settings.Executable, null) != null;
+            }).ToArray();
+        }
+
+        private Game RollDice(IEnumerable<Game> installed)
+        {
+            var choices = installed.Where(game => Games.Contains(game) && CanEnterRoll(game)).ToArray();
+            if (choices.Length == 0) return null;
+            if (choices.Length > 1) choices = choices.Where(game => game.Id != lastDicePick).ToArray();
+            var pick = choices[dice.Next(choices.Length)];
+            lastDicePick = pick.Id;
+            return pick;
+        }
+
+        private void ShowDiceResult(Game[] installed)
+        {
+            var pick = RollDice(installed);
+            var blacklist = ToolButton("Edit blacklist", OpenDiceBlacklist);
+            if (pick == null)
+            {
+                ShowPanel("Pick a random game", new StackPanel { Children = {
+                    ToolsNote("There are no eligible installed games. Check your blacklist or add a game."), blacklist
+                } }, blacklist);
+                return;
+            }
+            var play = ToolButton("Play " + pick.Name, () =>
+            {
+                if (!Games.Contains(pick) || !CanEnterRoll(pick)) { ShowDiceResult(installed); return; }
+                if (pick.IsInstalled == false) pick.SetInstallation(true);
+                ClosePanel();
+                Launch(pick);
+            });
+            play.SetResourceReference(BackgroundProperty, "AppAccent");
+            play.SetResourceReference(ForegroundProperty, "AppAccentInk");
+            var cover = new Image { Source = pick.Artwork, Height = 172, Stretch = Stretch.UniformToFill };
+            var options = new WrapPanel { Children = {
+                play, ToolButton("Roll again", () => ShowDiceResult(installed)),
+                ToolButton("Exclude this game", () => { SetDiceExcluded(pick, true); ShowDiceResult(installed); }),
+                blacklist
+            } };
+            ShowPanel("Pick a random game", new StackPanel { Children = {
+                cover,
+                new TextBlock { Text = pick.Name, FontSize = 23, FontWeight = FontWeights.SemiBold,
+                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 3) },
+                ToolsNote(pick.Source + " · " + pick.Statistics), options
+            } }, play);
+        }
+
+        private void OpenDiceBlacklist()
+        {
+            var search = new TextBox { MinHeight = 32, Padding = new Thickness(7), Margin = new Thickness(0, 0, 0, 9) };
+            search.SetResourceReference(BackgroundProperty, "AppControl");
+            search.SetResourceReference(ForegroundProperty, "AppText");
+            System.Windows.Automation.AutomationProperties.SetName(search, "Search apps");
+            var list = new StackPanel();
+            void Refresh()
+            {
+                list.Children.Clear();
+                string[] terms = GameSearch.Tokens(search.Text);
+                foreach (var game in Games.Where(game => !game.IsWebsite && game.Matches(terms))
+                    .OrderBy(game => game.Name, StringComparer.CurrentCultureIgnoreCase))
+                {
+                    var check = new CheckBox { Content = game.Name + " · " + game.Source,
+                        IsChecked = preferences.DiceBlacklist.Contains(game.Id), Margin = new Thickness(0, 0, 0, 9) };
+                    check.SetResourceReference(ForegroundProperty, "AppText");
+                    check.Checked += delegate { SetDiceExcluded(game, true); };
+                    check.Unchecked += delegate { SetDiceExcluded(game, false); };
+                    list.Children.Add(check);
+                }
+                if (list.Children.Count == 0) list.Children.Add(ToolsNote("No matching apps."));
+            }
+            Refresh();
+            search.TextChanged += delegate { Refresh(); };
+            var heading = new StackPanel { Children = { ToolsNote("Checked apps are excluded from random picks."), search } };
+            DockPanel.SetDock(heading, Dock.Top);
+            ShowPanel("Dice blacklist", new DockPanel { Children = { heading, ToolsScroll(list) } }, search);
+        }
+
+        private void SetDiceExcluded(Game game, bool excluded)
+        {
+            if (excluded)
+            {
+                if (preferences.DiceBlacklist.Contains(game.Id)) return;
+                preferences.DiceBlacklist.Add(game.Id);
+            }
+            else if (!preferences.DiceBlacklist.Remove(game.Id)) return;
+            QueuePreferences();
+            Announce(game.Name + (excluded ? " excluded from dice rolls." : " included in dice rolls."));
+        }
+
+        private Button ToolButton(string text, Action action = null)
+        {
+            var button = SmallButton(text);
+            button.HorizontalAlignment = HorizontalAlignment.Left;
+            button.Margin = new Thickness(0, 4, 7, 4);
+            button.Padding = new Thickness(10, 6, 10, 6);
+            if (action != null) button.Click += delegate { action(); };
+            return button;
+        }
+
+        private static TextBlock ToolsNote(string message)
+        {
+            var note = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) };
+            note.SetResourceReference(ForegroundProperty, "AppMuted");
+            return note;
+        }
+
+        private static ScrollViewer ToolsScroll(UIElement content) => new ScrollViewer {
+            Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+    }
+}

@@ -108,10 +108,10 @@ namespace GameShelf
                     }
                     string id = Identify(name, family, path);
                     if (id != null) result.Add(new RunningGame {
-                        ProcessId = process.Id, GameId = id, Instance = process.Id + "/" + started, StartedUtcTicks = started });
+                        ProcessId = process.Id, GameId = id, Instance = process.Id + "/" + started, StartedUtcTicks = started, Executable = path });
                     string customId;
                     if (custom != null && custom.TryGetValue(path, out customId)) result.Add(new RunningGame {
-                        ProcessId = process.Id, GameId = customId, Instance = process.Id + "/" + started, StartedUtcTicks = started });
+                        ProcessId = process.Id, GameId = customId, Instance = process.Id + "/" + started, StartedUtcTicks = started, Executable = path });
                 }
                 catch (InvalidOperationException) { /* The process ended during the snapshot. */ }
                 catch (Win32Exception) { /* The process is no longer accessible. */ }

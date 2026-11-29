@@ -6,7 +6,7 @@ using System.Media;
 
 namespace GameShelf
 {
-    internal enum UiCue { Hover, Drop, Launch, Notice }
+    internal enum UiCue { Hover, Drop, Launch, Notice, Vanish }
 
     internal sealed class UiSounds : IDisposable
     {
@@ -24,7 +24,7 @@ namespace GameShelf
                 hover.Play();
                 return;
             }
-            if (clock.ElapsedMilliseconds - lastPlayed < MinimumGapMilliseconds) return;
+            if (cue != UiCue.Vanish && clock.ElapsedMilliseconds - lastPlayed < MinimumGapMilliseconds) return;
             if (!players.TryGetValue(cue, out SoundPlayer player))
             {
                 string name = cue.ToString().ToLowerInvariant() + ".wav";
