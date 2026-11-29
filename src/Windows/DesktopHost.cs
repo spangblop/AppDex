@@ -194,7 +194,7 @@ namespace GameShelf
         {
             if (exiting) return;
             if (quickLaunch != null) { quickLaunch.Close(); return; }
-            quickLaunch = new QuickLaunchWindow(window.Games, LaunchFromShortcut,
+            quickLaunch = new QuickLaunchWindow(window.Games, LaunchFromShortcut, ShowLibrary,
                 game => Task.Run(() => GameProcesses.RequestClose(game, session)));
             quickLaunch.Closed += delegate { quickLaunch = null; };
             quickLaunch.Show();

@@ -15,9 +15,9 @@ namespace GameShelf
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern short VkKeyScan(char character);
 
-        private static bool IsSlashKey(Key key, ModifierKeys modifiers)
+        private static bool MatchesKey(char character, Key key, ModifierKeys modifiers)
         {
-            short mapping = VkKeyScan('/');
+            short mapping = VkKeyScan(character);
             if (mapping == -1 || (mapping & 0xff) != KeyInterop.VirtualKeyFromKey(key)) return false;
 
             // VkKeyScan puts the required Shift, Ctrl, and Alt bits in the high byte.
@@ -45,31 +45,51 @@ namespace GameShelf
             enable.Checked += change;
             enable.Unchecked += change;
 
-            int slashes = 0;
-            KeyEventHandler reveal = (sender, e) =>
+            int presses = 0;
+            char sequence = '\0';
+            KeyEventHandler handleGesture = (sender, e) =>
             {
-                if (!panelOpen || QuitLayer.IsVisible || !feedback.IsMouseOver ||
-                    preferences.EasterEgg == EasterEggState.Triggered || enable.IsVisible) return;
+                if (!panelOpen || QuitLayer.IsVisible || !feedback.IsMouseOver) return;
                 Key key = e.Key == Key.System ? e.SystemKey : e.Key;
-                if (!IsSlashKey(key, e.KeyboardDevice.Modifiers))
+                var modifiers = e.KeyboardDevice.Modifiers;
+                bool canReveal = preferences.EasterEgg != EasterEggState.Triggered && !enable.IsVisible;
+                char gesture = MatchesKey('?', key, modifiers) ? '?' :
+                    canReveal && MatchesKey('/', key, modifiers) ? '/' : '\0';
+                if (gesture == '\0')
                 {
-                    if (key < Key.LeftShift || key > Key.RightAlt) slashes = 0;
+                    if (key < Key.LeftShift || key > Key.RightAlt) presses = 0;
                     return;
                 }
+
                 e.Handled = true;
-                if (!e.IsRepeat && ++slashes == 3)
+                if (e.IsRepeat) return;
+                if (gesture != sequence)
                 {
-                    slashes = 0;
-                    enable.Visibility = Visibility.Visible;
-                    Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
-                    {
-                        if (enable.IsVisible) enable.BringIntoView();
-                    }));
+                    sequence = gesture;
+                    presses = 0;
                 }
+                if (++presses != 3) return;
+                presses = 0;
+
+                if (gesture == '?')
+                {
+                    enable.Visibility = Visibility.Collapsed;
+                    enable.IsChecked = false;
+                    preferences.EasterEgg = EasterEggState.Hidden;
+                    fadingEasterEggTile = null;
+                    CommitPreferences();
+                    return;
+                }
+
+                enable.Visibility = Visibility.Visible;
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+                {
+                    if (enable.IsVisible) enable.BringIntoView();
+                }));
             };
-            feedback.MouseLeave += delegate { slashes = 0; };
-            feedback.Loaded += delegate { AddHandler(Keyboard.PreviewKeyDownEvent, reveal, handledEventsToo: true); };
-            feedback.Unloaded += delegate { RemoveHandler(Keyboard.PreviewKeyDownEvent, reveal); };
+            feedback.MouseLeave += delegate { presses = 0; };
+            feedback.Loaded += delegate { AddHandler(Keyboard.PreviewKeyDownEvent, handleGesture, handledEventsToo: true); };
+            feedback.Unloaded += delegate { RemoveHandler(Keyboard.PreviewKeyDownEvent, handleGesture); };
             return enable;
         }
 

@@ -15,14 +15,16 @@ namespace GameShelf
     {
         private readonly IEnumerable<Game> library;
         private readonly Action<Game> launch;
+        private readonly Action openAppDex;
         private readonly Func<Game, Task<bool>> quit;
         private readonly Game[] observed;
         private bool closing;
 
-        internal QuickLaunchWindow(IEnumerable<Game> library, Action<Game> launch, Func<Game, Task<bool>> quit = null)
+        internal QuickLaunchWindow(IEnumerable<Game> library, Action<Game> launch, Action openAppDex, Func<Game, Task<bool>> quit = null)
         {
             this.library = library;
             this.launch = launch;
+            this.openAppDex = openAppDex;
             this.quit = quit;
             InitializeComponent();
             Search(null, null);
@@ -67,7 +69,7 @@ namespace GameShelf
             switch (e.Key)
             {
                 case Key.Escape: Close(); break;
-                case Key.Enter: LaunchSelected(); break;
+                case Key.Enter: ActivateSelection(); break;
                 case Key.Up:
                 case Key.Down:
                     MoveSelection(e.Key == Key.Down ? 1 : -1);
@@ -81,12 +83,15 @@ namespace GameShelf
         {
             if (command == ControllerCommand.Up) MoveSelection(-1);
             else if (command == ControllerCommand.Down) MoveSelection(1);
-            else if (command == ControllerCommand.Select) LaunchSelected();
+            else if (command == ControllerCommand.Right) OpenAppDexButton.Focus();
+            else if (command == ControllerCommand.Left && OpenAppDexButton.IsKeyboardFocused) Query.Focus();
+            else if (command == ControllerCommand.Select) ActivateSelection();
             else if (command == ControllerCommand.Back || command == ControllerCommand.Search) Close();
         }
 
         private void MoveSelection(int step)
         {
+            if (OpenAppDexButton.IsKeyboardFocused) Query.Focus();
             if (Results.Items.Count == 0) return;
             Results.SelectedIndex = Math.Max(0, Math.Min(Results.SelectedIndex + step, Results.Items.Count - 1));
             Results.ScrollIntoView(Results.SelectedItem);
@@ -131,6 +136,21 @@ namespace GameShelf
             if (!(Results.SelectedItem is Game game) || closing) return;
             Close();
             launch(game);
+        }
+
+        private void ActivateSelection()
+        {
+            if (OpenAppDexButton.IsKeyboardFocused) OpenAppDex();
+            else LaunchSelected();
+        }
+
+        private void OpenAppDexClick(object sender, RoutedEventArgs e) => OpenAppDex();
+
+        private void OpenAppDex()
+        {
+            if (closing) return;
+            Close();
+            openAppDex();
         }
 
         private void Dismiss(object sender, EventArgs e)

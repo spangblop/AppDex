@@ -7,7 +7,11 @@
     PreviewKeyDown="HandleKeys" Deactivated="Dismiss">
   <Border BorderBrush="{DynamicResource AppEdge}" BorderThickness="1" Padding="16">
     <StackPanel>
-      <TextBlock Text="Quick launch" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,9"/>
+      <DockPanel Margin="0,0,0,9">
+        <Button x:Name="OpenAppDexButton" DockPanel.Dock="Right" Content="Open AppDex" Click="OpenAppDexClick"
+            Style="{DynamicResource ActionButton}" Padding="9,4" VerticalAlignment="Center"/>
+        <TextBlock Text="Quick launch" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      </DockPanel>
       <TextBox x:Name="Query" AutomationProperties.Name="Search apps" FontSize="17" Padding="8"
           Background="{DynamicResource AppControl}" Foreground="{DynamicResource AppText}"
           BorderBrush="{DynamicResource AppEdge}" CaretBrush="{DynamicResource AppText}" TextChanged="Search"/>
