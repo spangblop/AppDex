@@ -13,6 +13,7 @@ namespace GameShelf
     internal sealed class LaunchProfile
     {
         [DataMember] public string Name { get; set; }
+        [DataMember(EmitDefaultValue = false)] public string InstanceId = Guid.NewGuid().ToString("N");
         [DataMember(EmitDefaultValue = false)] public string Executable;
         [DataMember(EmitDefaultValue = false)] public string Arguments;
         [DataMember(EmitDefaultValue = false)] public int ShortcutModifiers;
@@ -57,6 +58,8 @@ namespace GameShelf
         public List<Game> Games { get; private set; }
         public string LoadError { get; private set; }
         internal string PreferencesFile { get { return Path.Combine(directory, "preferences.json"); } }
+        internal const string CornerArtworkFileName = "corner-artwork.png";
+        internal string CornerArtworkFile => Path.Combine(directory, CornerArtworkFileName);
 
         public GameCatalog(string directory)
         {
@@ -81,6 +84,7 @@ namespace GameShelf
                 {
                     if (entry == null || entry.WebUrl != null || string.IsNullOrWhiteSpace(entry.Name) || !ids.Add(entry.Id))
                         throw new InvalidDataException("Invalid app entry.");
+                    AssignLegacyInstanceIds(entry);
                     stock.TryGetValue(entry.Id ?? "", out Game game);
                     if (entry.Removed) { if (game != null) loaded.Remove(game); continue; }
                     if (entry.SteamAppId != 0)
@@ -191,6 +195,30 @@ namespace GameShelf
             using (var stream = File.OpenRead(file)) return ReadSizedPicture(stream, bound);
         }
 
+        internal BitmapSource SaveCornerArtwork(string source)
+        {
+            var picture = ReadSizedPicture(source, 1920);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(picture));
+            Directory.CreateDirectory(directory);
+            string staging = CornerArtworkFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var output = File.Open(staging, FileMode.CreateNew))
+                {
+                    encoder.Save(output);
+                    output.Flush(true);
+                }
+                if (File.Exists(CornerArtworkFile)) File.Replace(staging, CornerArtworkFile, null);
+                else File.Move(staging, CornerArtworkFile);
+            }
+            finally
+            {
+                if (File.Exists(staging)) File.Delete(staging);
+            }
+            return picture;
+        }
+
         internal static BitmapSource ReadSizedPicture(Stream stream, int bound)
         {
             var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
@@ -289,13 +317,14 @@ namespace GameShelf
 
         private void ValidateProfiles(GameSettings draft, Game existing)
         {
+            AssignLegacyInstanceIds(draft);
             var names = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
             foreach (var profile in draft.LaunchProfiles)
             {
                 profile.Name = (profile.Name ?? "").Trim();
                 if (profile.Name.Length == 0 || !names.Add(profile.Name) ||
                     profile.Name.Equals("Default", StringComparison.CurrentCultureIgnoreCase))
-                    throw new ArgumentException("Give each launch profile a different name.");
+                    throw new ArgumentException("Give each launch instance a different name.");
                 string path = Environment.ExpandEnvironmentVariables((profile.Executable ?? "").Trim().Trim('"'));
                 if (path.Length == 0) { profile.Executable = null; continue; }
                 if (!Path.IsPathRooted(path) || !string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase))
@@ -312,6 +341,21 @@ namespace GameShelf
             }
             if (draft.Profiles?.Count == 0) draft.Profiles = null;
             draft.Aliases = string.IsNullOrWhiteSpace(draft.Aliases) ? null : draft.Aliases.Trim();
+        }
+
+        private static void AssignLegacyInstanceIds(GameSettings settings)
+        {
+            var ids = new HashSet<string>(settings.LaunchProfiles.Where(item => !string.IsNullOrEmpty(item?.InstanceId))
+                .Select(item => item.InstanceId), StringComparer.Ordinal);
+            int number = 0;
+            // Older records need a key that remains stable until their next edit saves it.
+            foreach (var instance in settings.LaunchProfiles.Where(item => item != null && string.IsNullOrEmpty(item.InstanceId)))
+            {
+                string id;
+                do { id = "legacy-" + (number++).ToString(System.Globalization.CultureInfo.InvariantCulture); }
+                while (!ids.Add(id));
+                instance.InstanceId = id;
+            }
         }
 
         internal SteamTitle[] NewSteamTitles(IEnumerable<SteamTitle> titles)

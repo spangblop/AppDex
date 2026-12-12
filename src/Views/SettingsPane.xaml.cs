@@ -14,6 +14,9 @@ namespace GameShelf
         internal event Action<AppearanceTarget> HighlightChanged;
         internal event Action LibrarySyncChanged;
         internal event Action UiSoundsChanged;
+        internal event Action HoverArtworkChanged;
+        internal event Action CornerArtworkRequested;
+        internal event Action ClearCornerArtworkRequested;
         internal event Action EasterEggChanged;
         internal Func<int, int, string> RegisterQuickShortcut;
         internal event Action ShortcutManagerRequested;
@@ -34,7 +37,9 @@ namespace GameShelf
             OnClosePicker.SelectedIndex = preferences.QuitOnWindowClose ? 1 : 0;
             ConfirmQuitToggle.IsChecked = !preferences.SkipQuitConfirmation;
             ReducedTrayMemoryToggle.IsChecked = preferences.ReducedTrayMemory;
+            UpdateTrayMemoryNotice();
             UiSoundsToggle.IsChecked = preferences.UiSoundsEnabled;
+            HoverArtworkToggle.IsChecked = !preferences.DisableHoverArtwork;
             SteamSyncToggle.IsChecked = preferences.SyncSteam;
             EpicSyncToggle.IsChecked = preferences.SyncEpic;
             if (preferences.EasterEgg == EasterEggState.Unlocked || preferences.EasterEgg == EasterEggState.Armed)
@@ -117,7 +122,13 @@ namespace GameShelf
         {
             if (refreshing) return;
             preferences.ReducedTrayMemory = ReducedTrayMemoryToggle.IsChecked == true;
+            UpdateTrayMemoryNotice();
             save();
+        }
+
+        private void UpdateTrayMemoryNotice()
+        {
+            TrayMemoryNotice.Visibility = preferences.ReducedTrayMemory ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void ChangeLibrarySync(object sender, RoutedEventArgs e)
@@ -136,6 +147,24 @@ namespace GameShelf
             save();
             UiSoundsChanged?.Invoke();
         }
+
+        private void ChangeHoverArtwork(object sender, RoutedEventArgs e)
+        {
+            if (refreshing) return;
+            preferences.DisableHoverArtwork = HoverArtworkToggle.IsChecked != true;
+            save();
+            HoverArtworkChanged?.Invoke();
+        }
+
+        internal void SetCornerArtworkOverride(bool active)
+        {
+            ChooseCornerArtworkButton.Content = active ? "Change image…" : "Choose image…";
+            ClearCornerArtworkButton.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void ChooseCornerArtwork(object sender, RoutedEventArgs e) => CornerArtworkRequested?.Invoke();
+
+        private void ClearCornerArtwork(object sender, RoutedEventArgs e) => ClearCornerArtworkRequested?.Invoke();
 
         private void Cancel(object sender, RoutedEventArgs e) { if (Closed != null) Closed(); }
     }

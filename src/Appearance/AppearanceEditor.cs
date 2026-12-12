@@ -67,8 +67,11 @@ namespace GameShelf
             category.Margin = new Thickness(0, 0, 0, 9);
             SetDock(category, Dock.Top);
             Children.Add(category);
-            Children.Add(new ScrollViewer { Content = fields, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+            var scroll = new ScrollViewer { Content = fields, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+            var fades = new ScrollEdgeFades { Viewer = scroll };
+            fades.SetResourceReference(ScrollEdgeFades.TintProperty, "AppPanel");
+            Children.Add(new Grid { Children = { scroll, fades }, ClipToBounds = true });
             category.SelectionChanged += delegate { LoadSection(); };
             delay.Tick += delegate { Commit(); };
             Unloaded += delegate { ClearHighlight(); Commit(); };

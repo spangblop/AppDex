@@ -25,12 +25,17 @@ namespace GameShelf
         private bool exiting;
         private string trackingError;
         private QuickLaunchWindow quickLaunch;
+        private bool keepQuickLaunchWarm;
+        private DispatcherOperation pendingQuickLaunchPreload;
         private MemoryMappedViewAccessor activityHandoff;
 
         [STAThread]
         public static void Main(string[] args)
         {
-            if (AppUpdateInstaller.HandleArguments(args) || ReducedMemoryTray.TryRunWindow(args)) return;
+#if !APPDEX_MANUAL_DOWNLOAD
+            if (AppUpdateInstaller.HandleArguments(args)) return;
+#endif
+            if (ReducedMemoryTray.TryRunWindow(args)) return;
             bool atSignIn = args.Contains(StartupRegistration.Argument, StringComparer.OrdinalIgnoreCase);
             string name = @"Local\" + AppBuild.Name + "-" + WindowsIdentity.GetCurrent().User.Value;
             bool first;
@@ -77,6 +82,8 @@ namespace GameShelf
 
         private void Run(Application app, WaitHandle signal, bool atSignIn, string[] reducedMemoryRequest = null)
         {
+            bool openingQuickLaunch = reducedMemoryRequest?.FirstOrDefault() == "quick";
+            keepQuickLaunchWarm = reducedMemoryRequest == null && !AppBuild.IsPreview;
             using (var icon = Icon.ExtractAssociatedIcon(typeof(DesktopHost).Assembly.Location))
             using (var menu = new Forms.ContextMenuStrip())
             using (var tray = new Forms.NotifyIcon { Icon = icon, Text = AppBuild.Name + " · Tracking app activity", ContextMenuStrip = menu })
@@ -121,6 +128,12 @@ namespace GameShelf
                     if (warning != null) window.Announce(warning);
                 };
                 window.GameShortcutsChanged += refreshShortcuts;
+                window.LibraryChanged += () => quickLaunch?.UpdateLibrary(window.Games, window.QuickLaunchLook);
+                window.QuickLaunchLookChanged += delegate
+                {
+                    quickLaunch?.Close();
+                    QueueQuickLaunchPreload();
+                };
                 window.HiddenLaunchError += message => tray.ShowBalloonTip(4500, AppBuild.Name, message, Forms.ToolTipIcon.Warning);
                 tray.MouseClick += delegate(object sender, Forms.MouseEventArgs e)
                 {
@@ -157,15 +170,22 @@ namespace GameShelf
                     waiter.Unregister(null);
                     tray.Visible = false;
                 };
-                Record(false);
+                bool deferProcessScan = openingQuickLaunch || keepQuickLaunchWarm;
+                if (deferProcessScan) RestoreLastActivity();
+                else Record(false);
                 refreshShortcuts();
                 if (window.QuickLaunchModifiers != 0 && !hotkeys.QuickLaunchRegistered)
                     window.Announce(hotkeys.QuickLaunchLabel + " is unavailable. Use Quick launch from the AppDex tray menu.");
                 timer.Start();
                 app.MainWindow = window;
+                if (keepQuickLaunchWarm)
+                {
+                    window.EnableLibraryPreload();
+                    QueueQuickLaunchPreload();
+                }
                 if (reducedMemoryRequest != null && reducedMemoryRequest.Length != 0)
                 {
-                    if (reducedMemoryRequest[0] == "quick") ShowQuickLaunch();
+                    if (openingQuickLaunch) ShowQuickLaunch();
                     else if (reducedMemoryRequest.Length == 3 && reducedMemoryRequest[0] == "game" &&
                         int.TryParse(reducedMemoryRequest[2], out int profileIndex))
                     {
@@ -176,7 +196,16 @@ namespace GameShelf
                     }
                 }
                 else if (!atSignIn || !window.StartupInTray) window.Show();
+                if (deferProcessScan)
+                {
+                    window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+                    {
+                        if (!exiting) Record(false);
+                    }));
+                }
+#if !APPDEX_MANUAL_DOWNLOAD
                 window.StartUpdateChecks();
+#endif
                 int exitCode = app.Run();
                 if (reducedMemoryRequest != null) Environment.ExitCode = exitCode;
             }
@@ -193,11 +222,39 @@ namespace GameShelf
         private void ShowQuickLaunch()
         {
             if (exiting) return;
-            if (quickLaunch != null) { quickLaunch.Close(); return; }
-            quickLaunch = new QuickLaunchWindow(window.Games, LaunchFromShortcut, ShowLibrary,
+            if (quickLaunch?.IsVisible == true) { quickLaunch.Dismiss(); return; }
+            if (quickLaunch == null) CreateQuickLaunch(prewarm: false);
+            quickLaunch.Present();
+        }
+
+        private void QueueQuickLaunchPreload()
+        {
+            if (!keepQuickLaunchWarm || exiting || quickLaunch != null || pendingQuickLaunchPreload != null) return;
+            pendingQuickLaunchPreload = window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+            {
+                pendingQuickLaunchPreload = null;
+                if (!exiting && quickLaunch == null) CreateQuickLaunch(prewarm: true);
+            }));
+        }
+
+        private void CreateQuickLaunch(bool prewarm)
+        {
+            quickLaunch = new QuickLaunchWindow(window.Games, game => LaunchProfileFromShortcut(game, window.PreferredInstance(game)), ShowLibrary,
+                ShowQuickLaunchCustomization, window.QuickLaunchLook,
                 game => Task.Run(() => GameProcesses.RequestClose(game, session)));
-            quickLaunch.Closed += delegate { quickLaunch = null; };
-            quickLaunch.Show();
+            quickLaunch.Closed += delegate
+            {
+                quickLaunch = null;
+                QueueQuickLaunchPreload();
+            };
+            if (keepQuickLaunchWarm) quickLaunch.Prepare(prewarm);
+        }
+
+        private void ShowQuickLaunchCustomization()
+        {
+            if (exiting) return;
+            ShowLibrary();
+            window.OpenQuickLaunchCustomization();
         }
 
         private Window ActiveControllerWindow()
@@ -225,7 +282,7 @@ namespace GameShelf
         private void LaunchProfileFromShortcut(Game game, LaunchProfile profile)
         {
             if (exiting) return;
-            quickLaunch?.Close();
+            quickLaunch?.Dismiss();
             if (!game.Playing && window.ShortcutNeedsLibrary(game, profile)) ShowLibrary();
             window.LaunchFromShortcutProfile(game, profile);
         }
@@ -254,13 +311,30 @@ namespace GameShelf
 
         private long SampleActivity(out bool changed)
         {
-            if (book == null)
-            {
-                book = ActivityBook.Load(file);
-                if (activityHandoff != null) book.ResumeSampling(ReducedMemoryTray.TakeActivityHandoff(activityHandoff));
-            }
+            LoadActivityBook();
             PollingDiagnostics.Record(PollSource.Playtime);
             return book.ObserveLibrary(window.Games, session, out changed);
+        }
+
+        private void LoadActivityBook()
+        {
+            if (book != null) return;
+            book = ActivityBook.Load(file);
+            if (activityHandoff != null) book.ResumeSampling(ReducedMemoryTray.TakeActivityHandoff(activityHandoff));
+        }
+
+        private void RestoreLastActivity()
+        {
+            try
+            {
+                LoadActivityBook();
+                window.ShowActivity(book);
+            }
+            catch (Exception error)
+            {
+                trackingError = error.Message;
+                window.Announce("Couldn't load app activity. " + error.Message);
+            }
         }
 
         private void ResetGameActivity(Game game)

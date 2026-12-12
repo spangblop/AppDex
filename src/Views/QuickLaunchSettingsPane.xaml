@@ -1,0 +1,176 @@
+<UserControl x:Class="GameShelf.QuickLaunchSettingsPane"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:GameShelf"
+    Foreground="{DynamicResource AppText}" FontFamily="{DynamicResource AppBodyFont}"
+    FontSize="{DynamicResource AppBodySize}" UseLayoutRounding="True">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Controls/Controls.xaml"/></ResourceDictionary.MergedDictionaries>
+      <Style x:Key="SettingValue" TargetType="TextBlock">
+        <Setter Property="DockPanel.Dock" Value="Right"/>
+        <Setter Property="Foreground" Value="{DynamicResource AppAccentText}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Margin" Value="10,0,0,0"/>
+      </Style>
+    </ResourceDictionary>
+  </UserControl.Resources>
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,9,0,0" LastChildFill="False">
+      <Button Content="Reset defaults" DockPanel.Dock="Left" Style="{StaticResource ActionButton}" Click="Reset"/>
+      <Button x:Name="SaveButton" Content="Save changes" DockPanel.Dock="Right" Style="{StaticResource ActionButton}"
+          Background="{DynamicResource AppAccent}" Foreground="{DynamicResource AppAccentInk}" Click="Save"/>
+    </DockPanel>
+    <Border DockPanel.Dock="Top" Style="{StaticResource SettingsCard}">
+      <StackPanel>
+        <TextBlock Text="Live preview" Style="{StaticResource SettingsHeading}"/>
+        <TextBlock x:Name="ArrangeHint" Text="Drag a tile onto the position you want." Visibility="Collapsed"
+            Foreground="{DynamicResource AppMuted}" Margin="5,0,0,7" TextWrapping="Wrap"/>
+        <Viewbox x:Name="PreviewFrame" MaxHeight="220" StretchDirection="DownOnly" Focusable="False"
+            IsHitTestVisible="False" KeyboardNavigation.TabNavigation="None">
+          <local:QuickLaunchPanel x:Name="PreviewPanel"/>
+        </Viewbox>
+      </StackPanel>
+    </Border>
+    <Grid ClipToBounds="True">
+      <ScrollViewer x:Name="OptionsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
+          <Border Style="{StaticResource SettingsCard}">
+            <StackPanel>
+              <TextBlock Text="Layout" Style="{StaticResource SettingsHeading}"/>
+              <Grid Margin="0,3,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock Text="View" Margin="0,0,0,4"/>
+                  <ComboBox x:Name="LayoutPicker" MinHeight="32" AutomationProperties.Name="Quick Launch view"
+                      SelectionChanged="UpdateLayout">
+                    <ComboBoxItem Content="List"/>
+                    <ComboBoxItem Content="Tiles"/>
+                  </ComboBox>
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                  <TextBlock Text="Games shown" Margin="0,0,0,4"/>
+                  <ComboBox x:Name="GameModePicker" MinHeight="32" AutomationProperties.Name="Games shown" SelectionChanged="UpdateGames">
+                    <ComboBoxItem Content="Entire library"/>
+                    <ComboBoxItem Content="Only selected games"/>
+                  </ComboBox>
+                </StackPanel>
+              </Grid>
+              <StackPanel Margin="0,10,0,0">
+                <StackPanel.Style><Style TargetType="StackPanel">
+                  <Setter Property="Visibility" Value="Collapsed"/>
+                  <Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=LayoutPicker}" Value="1">
+                    <Setter Property="Visibility" Value="Visible"/>
+                  </DataTrigger></Style.Triggers>
+                </Style></StackPanel.Style>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="Tile columns" Margin="0,0,0,4"/>
+                    <ComboBox x:Name="TileColumnsPicker" MinHeight="32" AutomationProperties.Name="Tile columns" SelectionChanged="UpdatePreview">
+                      <ComboBoxItem Content="Automatic"/>
+                      <ComboBoxItem Content="2"/>
+                      <ComboBoxItem Content="3"/>
+                      <ComboBoxItem Content="4"/>
+                    </ComboBox>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2">
+                    <TextBlock Text="Tile order" Margin="0,0,0,4"/>
+                    <ComboBox x:Name="ManualOrderPicker" MinHeight="32" AutomationProperties.Name="Tile order" SelectionChanged="UpdateLayout">
+                      <ComboBoxItem Content="Automatic"/>
+                      <ComboBoxItem Content="Manual"/>
+                    </ComboBox>
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+              <StackPanel Margin="0,10,0,0">
+                <StackPanel.Style><Style TargetType="StackPanel">
+                  <Setter Property="Visibility" Value="Collapsed"/>
+                  <Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=GameModePicker}" Value="1">
+                    <Setter Property="Visibility" Value="Visible"/>
+                  </DataTrigger></Style.Triggers>
+                </Style></StackPanel.Style>
+                <DockPanel Margin="0,0,0,4">
+                  <TextBlock x:Name="SelectedCount" Style="{StaticResource SettingValue}"/>
+                  <TextBlock Text="Choose games"/>
+                </DockPanel>
+                <Grid Margin="0,0,0,5">
+                  <TextBox x:Name="GamePickerQuery" Padding="8,3" MinHeight="31" TextChanged="FilterGamePicker"
+                      Style="{StaticResource QuickSearchBox}" FontSize="{DynamicResource AppBodySize}" AutomationProperties.Name="Filter library games"/>
+                  <TextBlock Text="Filter games" Margin="9,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                      Foreground="{DynamicResource AppMuted}">
+                    <TextBlock.Style><Style TargetType="TextBlock">
+                      <Setter Property="Visibility" Value="Collapsed"/>
+                      <Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=GamePickerQuery}" Value="">
+                        <Setter Property="Visibility" Value="Visible"/>
+                      </DataTrigger></Style.Triggers>
+                    </Style></TextBlock.Style>
+                  </TextBlock>
+                </Grid>
+                <Border x:Name="PickerBorder" CornerRadius="{DynamicResource AppControlCorner}" BorderThickness="1"
+                    Background="{DynamicResource AppPanel}" BorderBrush="{DynamicResource AppEdge}">
+                  <ListBox x:Name="GamePicker" MaxHeight="146" Padding="2" BorderThickness="0" AutomationProperties.Name="Choose Quick Launch games"
+                      Background="Transparent" Foreground="{DynamicResource AppText}"
+                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingStackPanel.VirtualizationMode="Recycling">
+                    <ListBox.ItemContainerStyle>
+                      <Style TargetType="ListBoxItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        <Setter Property="Focusable" Value="False"/>
+                      </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                      <DataTemplate>
+                        <CheckBox IsChecked="{Binding Included}" Click="ToggleGame" Style="{StaticResource SettingSwitch}"
+                            Margin="3,0" Content="{Binding Game.Name}"/>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </Border>
+                <TextBlock x:Name="GamePickerEmpty" Foreground="{DynamicResource AppMuted}" Text="No matching games"
+                    Margin="0,4,0,0" Visibility="Collapsed"/>
+              </StackPanel>
+              <DockPanel Margin="0,10,0,2">
+                <TextBlock Style="{StaticResource SettingValue}" Text="{Binding Value, ElementName=PopupWidth, StringFormat={}{0:0} px}"/>
+                <TextBlock Text="Window width"/>
+              </DockPanel>
+              <Slider x:Name="PopupWidth" TickFrequency="10" IsSnapToTickEnabled="True"
+                  AutomationProperties.Name="Window width" Style="{StaticResource SettingSlider}" ValueChanged="UpdatePreview"/>
+              <DockPanel Margin="0,10,0,2">
+                <TextBlock Style="{StaticResource SettingValue}" Text="{Binding Value, ElementName=VisibleRows, StringFormat={}{0:0}}"/>
+                <TextBlock Text="Visible rows"/>
+              </DockPanel>
+              <Slider x:Name="VisibleRows" TickFrequency="1" IsSnapToTickEnabled="True"
+                  AutomationProperties.Name="Visible rows" Style="{StaticResource SettingSlider}" ValueChanged="UpdatePreview"/>
+              <TextBlock Text="Row spacing" Margin="0,10,0,4"/>
+              <ComboBox x:Name="DensityPicker" MinHeight="32" AutomationProperties.Name="Row spacing" SelectionChanged="UpdatePreview">
+                <ComboBoxItem Content="Comfortable"/>
+                <ComboBoxItem Content="Compact"/>
+                <ComboBoxItem Content="Spacious"/>
+              </ComboBox>
+              <CheckBox x:Name="ArtworkToggle" Content="Show game artwork" Style="{StaticResource SettingSwitch}"
+                  Margin="0,8,0,0" Checked="UpdatePreview" Unchecked="UpdatePreview"/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource SettingsCard}">
+            <StackPanel>
+              <TextBlock Text="Style" Style="{StaticResource SettingsHeading}"/>
+              <TextBlock Text="Color theme" Margin="0,3,0,4"/>
+              <ComboBox x:Name="ThemePicker" MinHeight="32" AutomationProperties.Name="Color theme" SelectionChanged="UpdatePreview">
+                <ComboBoxItem Content="Match main window"/>
+                <ComboBoxItem Content="Slate"/>
+                <ComboBoxItem Content="Light"/>
+              </ComboBox>
+              <DockPanel Margin="0,10,0,2">
+                <TextBlock Style="{StaticResource SettingValue}" Text="{Binding Value, ElementName=Radius, StringFormat={}{0:0} px}"/>
+                <TextBlock Text="Corner radius"/>
+              </DockPanel>
+              <Slider x:Name="Radius" TickFrequency="1" IsSnapToTickEnabled="True"
+                  AutomationProperties.Name="Corner radius" Style="{StaticResource SettingSlider}" ValueChanged="UpdatePreview"/>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+      <local:ScrollEdgeFades Viewer="{Binding ElementName=OptionsScroll}" Tint="{DynamicResource AppPanel}"/>
+    </Grid>
+  </DockPanel>
+</UserControl>

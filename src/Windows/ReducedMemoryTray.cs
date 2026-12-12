@@ -36,6 +36,7 @@ namespace GameShelf
         private ActivityBook activity;
         private string trackingError;
         private long lastSave;
+        private long lastSample;
         private Process window;
         private bool stopping;
         private bool syncSteam, syncEpic;
@@ -131,15 +132,16 @@ namespace GameShelf
             timer.Start();
         }
 
-        private void StopTray()
+        private void StopTray(bool handOffRecentSample = false)
         {
             if (hotkeys == null) return;
             timer.Stop();
-            Record(true);
+            Record(true, handOffRecentSample);
             hotkeys.Dispose();
             hotkeys = null;
             catalog = null;
             activity = null;
+            lastSample = 0;
             tray.Visible = false;
         }
 
@@ -165,7 +167,7 @@ namespace GameShelf
                 using (var process = Process.GetCurrentProcess())
                     activityHandoff.Write(TrayWorkingSetOffset, process.WorkingSet64);
             }
-            StopTray();
+            StopTray(handOffRecentSample: request == "quick");
             reveal.Reset();
             try
             {
@@ -253,7 +255,7 @@ namespace GameShelf
             Forms.Application.ExitThread();
         }
 
-        private void Record(bool flush)
+        private void Record(bool flush, bool useRecentSample = false)
         {
             try
             {
@@ -262,8 +264,13 @@ namespace GameShelf
                     activity = ActivityBook.Load(activityFile);
                     activity.ResumeSampling(TakeActivityHandoff(activityHandoff));
                 }
-                PollingDiagnostics.Record(PollSource.TrayPlaytime, activityHandoff);
-                long now = activity.ObserveLibrary(catalog.Games, session, out bool changed);
+                bool changed = false;
+                if (!useRecentSample || lastSample == 0)
+                {
+                    PollingDiagnostics.Record(PollSource.TrayPlaytime, activityHandoff);
+                    lastSample = activity.ObserveLibrary(catalog.Games, session, out changed);
+                }
+                long now = lastSample;
                 if (flush || changed || now - lastSave >= TimeSpan.FromSeconds(30).Ticks)
                 {
                     activity.Save(activityFile);

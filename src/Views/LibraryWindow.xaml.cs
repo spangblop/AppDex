@@ -13,12 +13,13 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 [assembly: AssemblyTitle("AppDex")]
 [assembly: AssemblyProduct("AppDex")]
-[assembly: AssemblyInformationalVersion("Beta 0.7.5")]
-[assembly: AssemblyVersion("0.7.5.0")]
-[assembly: AssemblyFileVersion("0.7.5.0")]
+[assembly: AssemblyInformationalVersion(GameShelf.AppBuild.VersionLabel)]
+[assembly: AssemblyVersion(GameShelf.AppBuild.VersionNumber + ".0")]
+[assembly: AssemblyFileVersion(GameShelf.AppBuild.VersionNumber + ".0")]
 
 namespace GameShelf
 {
@@ -31,6 +32,7 @@ namespace GameShelf
         private StartupRegistration startup;
         private StartupMode? startupSelection;
         private bool refreshingStartup;
+        internal Process UpdateTrayCoordinator;
         internal IEnumerable<Game> Games { get { return catalog.Games; } }
         internal bool QuitOnWindowClose => preferences.QuitOnWindowClose;
         internal bool StartupInTray => preferences.StartupInTray;
@@ -40,6 +42,8 @@ namespace GameShelf
         internal event Action<Game> WebsiteOpened;
         internal event Action SaveActivityRequested;
         internal event Action GameShortcutsChanged;
+        internal event Action QuickLaunchLookChanged;
+        internal event Action LibraryChanged;
         internal event Action<string> HiddenLaunchError;
         internal Func<Game, int, int, string> ValidateGameShortcut;
         internal Func<Game, GameSettings, string> ValidateGameShortcuts;
@@ -48,6 +52,21 @@ namespace GameShelf
         internal Func<int, int, string> RegisterQuickShortcut;
         internal int QuickLaunchModifiers => preferences.QuickLaunchModifiers ?? LaunchHotkeys.DefaultModifiers;
         internal int QuickLaunchKey => preferences.QuickLaunchKey ?? LaunchHotkeys.DefaultKey;
+        internal QuickLaunchAppearance QuickLaunchLook => preferences.QuickLaunchLook;
+
+        internal void OpenQuickLaunchCustomization()
+        {
+            if (DrawerContent.Content is SettingsPane settings) settings.CommitAppearance();
+            var editor = new QuickLaunchSettingsPane(QuickLaunchLook, Games);
+            editor.Saved += look =>
+            {
+                preferences.QuickLaunchLook = look;
+                QuickLaunchLookChanged?.Invoke();
+                QueuePreferences();
+                ClosePanel();
+            };
+            ShowPanel("Customize Quick Launch", editor);
+        }
 
         internal void SetQuickLaunchHint(string shortcut)
         {
@@ -99,14 +118,21 @@ namespace GameShelf
             {
                 if (!Dispatcher.HasShutdownStarted)
                     Dispatcher.BeginInvoke(DispatcherPriority.Background,
-                        new Action(() => Announce("Couldn't save AppDex settings. " + error.Message)));
+                        new Action(() => Announce("Couldn't save settings. " + error.Message)));
             });
             AppAppearance.Apply(preferences, showWallpaper: false);
             InitializeComponent();
+            HoverBackdrop.TrackChrome(HeaderBar, PinnedRail, FooterBar);
+            tilePlayMenuTimer.Tick += UpdateTilePlayMenu;
+            idleArtworkTimer.Tick += ShowIdleArtwork;
+            artworkGapTimer.Tick += delegate { EndArtworkHover(); };
             headerDropdowns = new Control[] { StartupPicker, SortPicker, SourcePicker, PreviewSortButton, PreviewSourceButton,
                 ImportButton, AddGameButton, ToolsButton, DiceButton };
             Title = AppBuild.Name;
-            BuildNumber.Content = "Build " + AppUpdates.CurrentVersion.ToString(3);
+            BuildNumber.Content = "Build " + AppBuild.VersionLabel;
+#if !APPDEX_MANUAL_DOWNLOAD
+            UpdateAvailableButton.Click += OpenAvailableUpdate;
+#endif
             if (AppBuild.IsPreview)
             {
                 SortPicker.Visibility = SourcePicker.Visibility = Visibility.Collapsed;
@@ -135,12 +161,18 @@ namespace GameShelf
             };
             PreviewKeyDown += SearchKeys;
             PreviewMouseDown += SwitchDropdownOnMouseDown;
+            PreviewMouseDown += DismissTilePlayMenuOnClick;
             Body.SizeChanged += delegate { ResizeLibrary(); };
             LibraryScroll.SizeChanged += delegate { ResizeTiles(); };
             PreviewMouseMove += MoveTilePointer;
             PreviewMouseLeftButtonUp += ReleaseTilePointer;
             LostMouseCapture += TileCaptureLost;
-            Deactivated += delegate { EndTileDrag(false); };
+            Deactivated += delegate
+            {
+                EndTileDrag(false);
+                if (artworkHoverTile != null) EndArtworkHover();
+                CloseTilePlayMenu();
+            };
             LibraryScroll.ScrollChanged += delegate(object sender, ScrollChangedEventArgs e)
             {
                 if (e.ViewportWidthChange != 0) ResizeTiles();
@@ -154,7 +186,18 @@ namespace GameShelf
                 GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false);
             };
             launchWatch.Tick += delegate { ExpireLaunches(clock.ElapsedMilliseconds); };
-            Closed += delegate { trayArtworkCleanup.Stop(); launchWatch.Stop(); uiSounds.Dispose(); };
+            Closed += delegate
+            {
+                libraryClosed = true;
+                pendingLibraryPreload?.Abort();
+                artworkQueue.Clear();
+                queuedArtwork.Clear();
+                CloseTilePlayMenu();
+                ClearArtworkHover();
+                trayArtworkCleanup.Stop();
+                launchWatch.Stop();
+                uiSounds.Dispose();
+            };
             RenderLibrary();
             InitializeLibrarySync();
         }
@@ -176,8 +219,10 @@ namespace GameShelf
             {
                 var settings = new SettingsPane(preferences, QueuePreferences, delegate
                 {
-                    AppAppearance.Apply(preferences, showWallpaper: IsVisible);
+                    AppAppearance.Apply(preferences, showWallpaper: IsVisible || keepLibraryWarm);
+#if !APPDEX_MANUAL_DOWNLOAD
                     RefreshUpdatePulse();
+#endif
                     ApplyWindowChrome();
                     RenderLibrary();
                 }, Path.GetDirectoryName(catalog.PreferencesFile));
@@ -191,9 +236,58 @@ namespace GameShelf
                 {
                     if (!preferences.UiSoundsEnabled) uiSounds.Stop();
                 };
+                settings.HoverArtworkChanged += delegate
+                {
+                    if (preferences.DisableHoverArtwork && customCornerArtwork == null) ClearArtworkHover();
+                };
+                settings.SetCornerArtworkOverride(File.Exists(catalog.CornerArtworkFile));
+                settings.CornerArtworkRequested += () => ChooseCustomCornerArtwork(settings);
+                settings.ClearCornerArtworkRequested += () => RemoveCustomCornerArtwork(settings);
                 ShowPanel("Settings", settings);
             }
-            catch (Exception error) { Announce("Couldn't open AppDex settings. " + error.Message); }
+            catch (Exception error) { Announce("Couldn't open settings. " + error.Message); }
+        }
+
+        private void LoadCustomCornerArtwork()
+        {
+            if (!File.Exists(catalog.CornerArtworkFile)) return;
+            try { SetCustomCornerArtwork(GameCatalog.ReadSizedPicture(catalog.CornerArtworkFile, 1920)); }
+            catch (Exception error) { AnnounceError("Couldn't load the custom corner artwork. " + error.Message); }
+        }
+
+        private void ChooseCustomCornerArtwork(SettingsPane settings)
+        {
+            var picker = new OpenFileDialog {
+                Title = "Choose custom corner artwork",
+                Filter = "Pictures (*.png;*.jpg;*.jpeg;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif",
+                CheckFileExists = true
+            };
+            if (picker.ShowDialog(this) != true) return;
+            try
+            {
+                SetCustomCornerArtwork(catalog.SaveCornerArtwork(picker.FileName));
+                settings.SetCornerArtworkOverride(true);
+            }
+            catch (Exception error) { AnnounceError("Couldn't set the custom corner artwork. " + error.Message); }
+        }
+
+        private void RemoveCustomCornerArtwork(SettingsPane settings)
+        {
+            try
+            {
+                File.Delete(catalog.CornerArtworkFile);
+                SetCustomCornerArtwork(null);
+                settings.SetCornerArtworkOverride(false);
+            }
+            catch (Exception error) { AnnounceError("Couldn't remove the custom corner artwork. " + error.Message); }
+        }
+
+        private void SetCustomCornerArtwork(System.Windows.Media.ImageSource artwork)
+        {
+            customCornerArtwork = artwork;
+            ClearArtworkHover();
+            if (artwork != null) HoverBackdrop.ShowArtwork(artwork, 0, 1);
+            else RefreshIdleArtwork();
         }
 
         private void ResizeHeader(object sender, SizeChangedEventArgs e)
@@ -318,7 +412,7 @@ namespace GameShelf
 
         private void Edit(Game game) => EditProfile(game, null, false);
 
-        private void EditProfile(Game game, LaunchProfile profile, bool focusShortcut, bool addWebsite = false)
+        private void EditProfile(Game game, LaunchProfile profile, bool focusShortcut, bool addWebsite = false, bool addInstance = false)
         {
             if (catalog.LoadError != null) { Announce(catalog.LoadError); return; }
             var editor = new AppEditorPane(catalog, game, addWebsite);
@@ -346,8 +440,13 @@ namespace GameShelf
                 if (focusShortcut) ShowShortcutManager();
             };
             bool website = game?.IsWebsite ?? addWebsite;
-            ShowPanel(game == null ? (website ? "Add website" : "Add app") : (website ? "Edit website" : "Edit app"), editor);
+            string title = game == null ? (website ? "Add website" : "Add app") : (website ? "Edit website" : "Edit app");
+            if (addInstance) title = "Add new instance";
+            else if (profile != null && !focusShortcut) title = "Edit instances";
+            ShowPanel(title, editor);
             if (focusShortcut) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => editor.FocusShortcut(profile)));
+            else if (addInstance) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(editor.PrepareNewInstance));
+            else if (profile != null) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => editor.FocusInstance(profile)));
         }
 
         private void SearchKeys(object sender, KeyEventArgs e)
@@ -359,8 +458,9 @@ namespace GameShelf
             }
             if (panelOpen && DrawerContent.Content is AppEditorPane editor && editor.HandleShortcutKey(e)) return;
             if (e.Key == Key.Escape && PanelLayer.Visibility == Visibility.Visible) ClosePanel();
-            else if (e.Key == Key.Escape && MenuLayer.Visibility == Visibility.Visible) CloseMenu();
-            else if (PanelLayer.Visibility == Visibility.Visible || MenuLayer.Visibility == Visibility.Visible) return;
+            else if (e.Key == Key.Escape && IsMenuOpen) CloseMenu();
+            else if (e.Key == Key.Escape && tilePlayMenuAnchor != null) CloseTilePlayMenu(restoreFocus: true);
+            else if (PanelLayer.Visibility == Visibility.Visible || IsMenuOpen) return;
             else if (e.Key == Key.Escape && tileDrag != null) EndTileDrag(false);
             else if (e.Key == Key.F11 || (e.Key == Key.Escape && fullscreen)) ToggleFullscreen();
             else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
@@ -414,6 +514,7 @@ namespace GameShelf
             preferences.Sync(Games.Select(g => g.Id));
             QueuePreferences();
             RenderLibrary();
+            LibraryChanged?.Invoke();
         }
 
         private void QueuePreferences() { preferenceWriter.Queue(preferences); }
@@ -434,7 +535,9 @@ namespace GameShelf
 
         internal bool ShortcutNeedsLibrary(Game game, LaunchProfile profile)
         {
-            return preferences.ConfirmLaunch || (profile?.Executable == null && game.IsInstalled == false && !game.Playing);
+            return preferences.ConfirmLaunch || (profile?.Executable != null
+                ? !System.IO.File.Exists(profile.Executable)
+                : game.IsInstalled == false && !game.Playing);
         }
 
         internal void LaunchFromShortcut(Game game) => LaunchFromShortcutProfile(game, null);
@@ -447,12 +550,18 @@ namespace GameShelf
                 AnnounceError("Close the current panel before launching with a shortcut.");
                 return;
             }
-            LaunchChoice(game, profile);
+            if (profile == null) LaunchChoice(game, null);
+            else PlayInstance(game, profile, null);
         }
 
-        private void Launch(Game game, Button tile = null) => LaunchChoice(game, null, tile);
+        private void Launch(Game game, Button tile = null)
+        {
+            var instance = PreferredInstance(game);
+            if (instance == null) LaunchChoice(game, null, tile);
+            else PlayInstance(game, instance, tile);
+        }
 
-        private async void LaunchChoice(Game game, LaunchProfile profile, Button tile = null)
+        private async void LaunchChoice(Game game, LaunchProfile profile, Button tile = null, bool rememberInstance = false)
         {
             if (pending.ContainsKey(game)) return;
             if (game.Playing && ResumeGame != null)
@@ -467,7 +576,7 @@ namespace GameShelf
             }
             if (!preferences.ConfirmLaunch)
             {
-                LaunchNow(game, profile, tile);
+                LaunchNow(game, profile, tile, rememberInstance);
                 return;
             }
             if (!CanLaunchInstalledGame(game, profile)) return;
@@ -488,12 +597,12 @@ namespace GameShelf
             {
                 if (!panelOpen || !ReferenceEquals(DrawerContent.Content, content)) return;
                 ClosePanel();
-                LaunchNow(game, profile);
+                LaunchNow(game, profile, rememberInstance: rememberInstance);
             };
             ShowPanel("Confirm launch", content, cancel);
         }
 
-        private void LaunchNow(Game game, LaunchProfile profile, Button tile = null)
+        private void LaunchNow(Game game, LaunchProfile profile, Button tile = null, bool rememberInstance = false)
         {
             if (!CanLaunchInstalledGame(game, profile)) return;
             long previous;
@@ -506,6 +615,7 @@ namespace GameShelf
             pending.Add(game, attempt);
             game.SetLaunching(true);
             UpdateLaunchWatch();
+            UiMotion.SettleLaunch(tile);
             TileLaunchCue.Play(tile, preferences.Appearance);
             Announce("Opening " + game.Name + "\u2026");
             PlayUiSound(UiCue.Launch);
@@ -533,6 +643,7 @@ namespace GameShelf
                         return;
                     }
                     attempt.RequestSent = true;
+                    if (rememberInstance) RememberInstance(game, profile);
                     if (game.IsWebsite)
                     {
                         FinishLaunch(game, "Opened " + game.Name + ".");

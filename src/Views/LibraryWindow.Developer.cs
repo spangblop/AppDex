@@ -48,6 +48,7 @@ namespace GameShelf
                 PollingDiagnostics.Record(PollSource.MemoryDisplay);
                 memory.Text = DescribeTrayMemory();
             };
+#if !APPDEX_MANUAL_DOWNLOAD
             var status = DeveloperNote("");
             status.Visibility = Visibility.Collapsed;
             AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
@@ -64,14 +65,15 @@ namespace GameShelf
                 testUpdate.Content = showTestUpdate ? "Hide test update" : "Test update button";
                 if (showTestUpdate) ClosePanel();
             };
-            var toast = SmallButton("Test toast notification");
-            toast.HorizontalAlignment = HorizontalAlignment.Left;
-            toast.Margin = new Thickness(0, 10, 0, 0);
-            toast.Click += delegate { ShowErrorToast(" Working notification that tells you things aren't working"); };
             var history = SmallButton("Update history");
             history.HorizontalAlignment = HorizontalAlignment.Left;
             history.Margin = new Thickness(0, 10, 0, 0);
             history.Click += async delegate { await OpenUpdateHistory(); };
+#endif
+            var toast = SmallButton("Test toast notification");
+            toast.HorizontalAlignment = HorizontalAlignment.Left;
+            toast.Margin = new Thickness(0, 10, 0, 0);
+            toast.Click += delegate { ShowErrorToast(" Working notification that tells you things aren't working"); };
             var feedback = SmallButton("Feature request");
             feedback.HorizontalAlignment = HorizontalAlignment.Left;
             feedback.Margin = new Thickness(0, 10, 0, 0);
@@ -81,7 +83,11 @@ namespace GameShelf
                 CreatePollingDiagnostics(),
                 dragTargets,
                 DeveloperNote("Cyan shows reorder slots in Custom order, green shows grouping zones, and amber shows pin targets."),
-                frameTiming, trayMemory, memory, check, status, testUpdate, history, toast, feedback,
+                frameTiming, trayMemory, memory,
+#if !APPDEX_MANUAL_DOWNLOAD
+                check, status, testUpdate, history,
+#endif
+                toast, feedback,
                 CreateEasterEggDeveloperToggle(feedback)
             } };
             Action refreshMemory = delegate
@@ -127,8 +133,10 @@ namespace GameShelf
             rows.Children.Add(new TextBlock { Text = "Polling diagnostics", FontSize = 16,
                 FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
             var sources = new[] {
+#if !APPDEX_MANUAL_DOWNLOAD
                 (PollSource.ReleaseSignal, "GitHub release feed"),
                 (PollSource.ReleaseMetadata, "GitHub release details"),
+#endif
                 (PollSource.SteamLibrary, "Steam library sync"),
                 (PollSource.EpicLibrary, "Epic Games library sync"),
                 (PollSource.Playtime, "Running games and playtime"),
@@ -175,7 +183,7 @@ namespace GameShelf
         private void OpenFeatureRequest()
         {
             var title = FeatureRequestField("Title", 120);
-            var details = FeatureRequestField("What would you like AppDex to do?", 1500);
+            var details = FeatureRequestField("Describe the feature", 1500);
             details.AcceptsReturn = true;
             details.TextWrapping = TextWrapping.Wrap;
             details.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
@@ -192,7 +200,7 @@ namespace GameShelf
             AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
             var fields = new StackPanel { Children = {
                 new Label { Content = "Title", Target = title }, title,
-                new Label { Content = "What would you like AppDex to do?", Target = details, Margin = new Thickness(0, 7, 0, 0) }, details,
+                new Label { Content = "Describe the feature", Target = details, Margin = new Thickness(0, 7, 0, 0) }, details,
                 new TextBlock { Text = "You’ll need to sign in to GitHub to submit the request. Submitted issues are public.",
                     TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 12) },
                 new WrapPanel { Children = { back, review } }, status
@@ -234,6 +242,7 @@ namespace GameShelf
             return url;
         }
 
+#if !APPDEX_MANUAL_DOWNLOAD
         private async Task RunUpdateDiagnostics(Button button, TextBlock status)
         {
             button.IsEnabled = false;
@@ -263,6 +272,8 @@ namespace GameShelf
             finally { button.IsEnabled = true; }
         }
 
+#endif
+
         private string DescribeTrayMemory()
         {
             using (var process = Process.GetCurrentProcess())
@@ -273,7 +284,7 @@ namespace GameShelf
                         + "\nTray coordinator  " + FormatWorkingSet(UpdateTrayCoordinator);
                 return result + (LastTrayWorkingSet > 0
                     ? "\nLast tray-only reading  " + FormatWorkingSet(LastTrayWorkingSet)
-                    : "\nHide AppDex to the tray and reopen it to capture a tray-only reading.");
+                    : "\nMinimize to the tray, then reopen to capture a tray-only reading.");
             }
         }
 

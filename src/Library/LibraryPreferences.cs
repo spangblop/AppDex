@@ -44,10 +44,14 @@ namespace GameShelf
         [DataMember(EmitDefaultValue = false)] public bool ShowDragFrameTiming;
         [DataMember(EmitDefaultValue = false)] public bool ShowTrayMemory;
         [DataMember(EmitDefaultValue = false)] public bool UiSoundsEnabled;
+        [DataMember(EmitDefaultValue = false)] public bool DisableHoverArtwork;
         [DataMember(EmitDefaultValue = false)] public EasterEggState EasterEgg;
         [DataMember(EmitDefaultValue = false)] private bool profileUpdatedFor073 = true;
         [DataMember(EmitDefaultValue = false)] public int? QuickLaunchModifiers;
         [DataMember(EmitDefaultValue = false)] public int? QuickLaunchKey;
+        [DataMember(EmitDefaultValue = false)] public QuickLaunchAppearance QuickLaunchLook = new QuickLaunchAppearance();
+        [DataMember(EmitDefaultValue = false)] public Dictionary<string, string> SelectedInstances = new Dictionary<string, string>(StringComparer.Ordinal);
+        [DataMember(EmitDefaultValue = false)] public bool SawVersionOneIntro;
         [DataMember(EmitDefaultValue = false)] public bool SyncSteam;
         [DataMember(EmitDefaultValue = false)] public bool SyncEpic;
         [DataMember] public List<string> Order = new List<string>();
@@ -57,7 +61,7 @@ namespace GameShelf
 
         internal bool ReducedTrayMemory
         {
-            get => reducedTrayMemory ?? true;
+            get => reducedTrayMemory ?? false;
             set => reducedTrayMemory = value;
         }
 
@@ -78,6 +82,10 @@ namespace GameShelf
                             prefs.StartupChoice = null;
                         if (prefs.Appearance == null) prefs.Appearance = AppAppearance.Defaults(prefs.Style);
                         prefs.Appearance.Normalize();
+                        if (prefs.QuickLaunchLook == null) prefs.QuickLaunchLook = new QuickLaunchAppearance();
+                        prefs.QuickLaunchLook.Normalize();
+                        prefs.SelectedInstances = new Dictionary<string, string>(prefs.SelectedInstances ??
+                            new Dictionary<string, string>(), StringComparer.Ordinal);
                         prefs.Style = 0;
                         if (!prefs.profileUpdatedFor073)
                         {
@@ -133,6 +141,8 @@ namespace GameShelf
             var roots = new HashSet<string>(remaining.Except(claimed).Concat(Groups.Select(g => g.Id)));
             Order = Order.Where(roots.Remove).Concat(ids.Where(roots.Remove)).ToList();
             Pins = Pins.Where(remaining.Contains).Distinct().ToList();
+            foreach (string id in SelectedInstances.Keys.Where(id => !remaining.Contains(id)).ToArray())
+                SelectedInstances.Remove(id);
         }
 
         internal AppGroup GroupOf(string id) { return Groups.FirstOrDefault(g => g.Apps.Contains(id)); }
@@ -141,6 +151,8 @@ namespace GameShelf
         {
             var preview = (LibraryPreferences)MemberwiseClone();
             preview.Appearance = Appearance.Copy();
+            preview.QuickLaunchLook = QuickLaunchLook.Copy();
+            preview.SelectedInstances = new Dictionary<string, string>(SelectedInstances, StringComparer.Ordinal);
             preview.Presets = Presets.Select(preset => preset.Copy()).ToList();
             preview.Order = new List<string>(Order);
             preview.Pins = new List<string>(Pins);

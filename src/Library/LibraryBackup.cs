@@ -14,7 +14,7 @@ namespace GameShelf
         private const string WallpaperFolder = "Shared wallpapers";
         private const long MaxBytes = 1024L * 1024 * 1024;
         private static readonly string[] ProfileFiles = {
-            "activity.json", "library.json", "websites.json", "preferences.json", "steam-location.json"
+            "activity.json", "library.json", "websites.json", "preferences.json", "steam-location.json", GameCatalog.CornerArtworkFileName
         };
         private static readonly string[] ArtworkFolders = { "Pictures", WallpaperFolder };
 

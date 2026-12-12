@@ -15,7 +15,8 @@ namespace GameShelf
             {
                 if (QuitLayer.IsVisible) DismissQuit();
                 else if (panelOpen) ClosePanel();
-                else if (MenuLayer.IsVisible) CloseMenu();
+                else if (IsMenuOpen) CloseMenu();
+                else if (tilePlayMenuAnchor != null) CloseTilePlayMenu(restoreFocus: true);
                 else if (activeGroupId != null) NavigateToLibrary();
                 return;
             }
@@ -23,7 +24,7 @@ namespace GameShelf
             var focused = Keyboard.FocusedElement as FrameworkElement;
             if (command == ControllerCommand.Options)
             {
-                if (!Shell.IsEnabled || MenuLayer.IsVisible || focused == null) return;
+                if (!Shell.IsEnabled || IsMenuOpen || focused == null) return;
                 if (focused.DataContext is Game game) ShowMenu(focused, null, AppOptions(game));
                 else if (focused.DataContext is AppGroup group) ShowMenu(focused, null, GroupOptions(group));
                 return;
@@ -34,7 +35,7 @@ namespace GameShelf
                 else if (focused is ButtonBase button && button.IsEnabled)
                     button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button));
                 else if (focused is ComboBox picker && picker.IsEnabled) picker.IsDropDownOpen = !picker.IsDropDownOpen;
-                else if (Shell.IsEnabled && !MenuLayer.IsVisible) (visible.FirstOrDefault() ?? easterEggTile)?.Focus();
+                else if (Shell.IsEnabled && !IsMenuOpen) (visible.FirstOrDefault() ?? easterEggTile)?.Focus();
                 return;
             }
 
@@ -47,13 +48,13 @@ namespace GameShelf
                 case ControllerCommand.Right: direction = FocusNavigationDirection.Right; break;
                 default: return;
             }
-            if (Shell.IsEnabled && !MenuLayer.IsVisible && MoveBetweenCards(direction)) return;
+            if (Shell.IsEnabled && !IsMenuOpen && MoveBetweenCards(direction)) return;
             if (focused != null && focused.MoveFocus(new TraversalRequest(direction)))
             {
                 (Keyboard.FocusedElement as FrameworkElement)?.BringIntoView();
                 return;
             }
-            if (Shell.IsEnabled && !MenuLayer.IsVisible && !Covers.Children.OfType<Button>().Any(tile => tile.IsKeyboardFocusWithin))
+            if (Shell.IsEnabled && !IsMenuOpen && !Covers.Children.OfType<Button>().Any(tile => tile.IsKeyboardFocusWithin))
                 (visible.FirstOrDefault() ?? easterEggTile)?.Focus();
         }
 

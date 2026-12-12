@@ -15,6 +15,9 @@
   <PropertyGroup Condition="'$(Configuration)' == 'Preview'">
     <DefineConstants>$(DefineConstants);APPDEX_PREVIEW</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(ManualDownload)' == 'true'">
+    <DefineConstants>$(DefineConstants);APPDEX_MANUAL_DOWNLOAD</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <Reference Include="System" />
     <Reference Include="Microsoft.CSharp" />
@@ -37,6 +40,7 @@
     <Compile Include="src\Views\LibraryWindow.Drag.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.PinDrag.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Panels.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.PlayMenu.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Tools.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Activity.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Developer.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
@@ -48,17 +52,21 @@
     <Compile Include="src\Views\Controls\LibraryScrollViewer.cs" />
     <Compile Include="src\Appearance\AppAppearance.cs" />
     <Compile Include="src\Appearance\AppearanceOptions.cs" />
+    <Compile Include="src\Appearance\QuickLaunchAppearance.cs" />
     <Compile Include="src\Appearance\PresetShareCode.cs" />
     <Compile Include="src\Appearance\AppearanceEditor.cs" />
     <Compile Include="src\Appearance\AppearanceHighlight.cs" />
     <Compile Include="src\Views\LibraryWindow.Appearance.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Sync.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Shortcuts.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
-    <Compile Include="src\Views\LibraryWindow.Updates.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
-    <Compile Include="src\Views\LibraryWindow.UpdateHistory.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.Updates.cs" Condition="'$(ManualDownload)' != 'true'"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.UpdateHistory.cs" Condition="'$(ManualDownload)' != 'true'"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Controller.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Appearance\ColorWheel.cs" />
     <Compile Include="src\Views\Controls\TileHover.cs" />
+    <Compile Include="src\Views\Controls\UiMotion.cs" />
+    <Compile Include="src\Views\Controls\ScrollEdgeFades.cs" />
+    <Compile Include="src\Views\Controls\LibraryArtworkBackdrop.cs" />
     <Compile Include="src\Views\Controls\TileLaunchCue.cs" />
     <Compile Include="src\Views\Controls\LaunchSpinner.cs" />
     <Compile Include="src\Audio\UiSounds.cs" />
@@ -75,17 +83,21 @@
     <Compile Include="src\Windows\GameProcesses.cs" />
     <Compile Include="src\Windows\DesktopHost.cs" />
     <Compile Include="src\Windows\ReducedMemoryTray.cs" />
-    <Compile Include="src\Windows\AppUpdates.cs" />
+    <Compile Include="src\Windows\AppUpdates.cs" Condition="'$(ManualDownload)' != 'true'" />
     <Compile Include="src\Windows\PollingDiagnostics.cs" />
-    <Compile Include="src\Windows\AppUpdateInstaller.cs" />
+    <Compile Include="src\Windows\AppUpdateInstaller.cs" Condition="'$(ManualDownload)' != 'true'" />
     <Compile Include="src\Windows\InstallFolders.cs" />
     <Compile Include="src\Windows\LaunchHotkeys.cs" />
     <Compile Include="src\Windows\ControllerInput.cs" />
     <Compile Include="src\Views\QuickLaunchWindow.xaml.cs"><DependentUpon>QuickLaunchWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\QuickLaunchPanel.xaml.cs"><DependentUpon>QuickLaunchPanel.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\QuickLaunchSettingsPane.xaml.cs"><DependentUpon>QuickLaunchSettingsPane.xaml</DependentUpon></Compile>
     <Compile Include="src\Windows\StartupRegistration.cs" />
     <Compile Include="src\Views\SettingsPane.xaml.cs"><DependentUpon>SettingsPane.xaml</DependentUpon></Compile>
     <Page Include="src\Views\LibraryWindow.xaml"><Generator>MSBuild:Compile</Generator></Page>
     <Page Include="src\Views\QuickLaunchWindow.xaml"><Generator>MSBuild:Compile</Generator></Page>
+    <Page Include="src\Views\QuickLaunchPanel.xaml"><Generator>MSBuild:Compile</Generator></Page>
+    <Page Include="src\Views\QuickLaunchSettingsPane.xaml"><Generator>MSBuild:Compile</Generator></Page>
     <Page Include="src\Views\AppEditorPane.xaml"><Generator>MSBuild:Compile</Generator></Page>
     <Page Include="src\Views\Controls\Controls.xaml"><Generator>MSBuild:Compile</Generator></Page>
     <Page Include="src\Views\SettingsPane.xaml"><Generator>MSBuild:Compile</Generator></Page>
@@ -93,6 +105,8 @@
     <Resource Include="Assets\*.jpg" />
     <Resource Include="Assets\AppDex.ico" />
     <Resource Include="Assets\AppDexMark.png" />
+    <Resource Include="Assets\InstancePreview.png" />
+    <Resource Include="Assets\QuickLaunchPreview.png" />
     <Resource Include="Assets\secret_mask.png" />
     <EmbeddedResource Include="Assets\Sounds\*.wav">
       <LogicalName>AppDex.Sounds.%(Filename)%(Extension)</LogicalName>

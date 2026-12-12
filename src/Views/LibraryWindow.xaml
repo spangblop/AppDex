@@ -9,6 +9,14 @@
   <Window.Resources>
     <ResourceDictionary>
     <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Controls/Controls.xaml"/></ResourceDictionary.MergedDictionaries>
+    <Style x:Key="TileMultilineTitle" TargetType="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+      <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+      <Setter Property="LineHeight" Value="{DynamicResource AppTileTitleLineHeight}"/>
+      <Setter Property="MaxHeight" Value="{DynamicResource AppTileTitleBlockHeight}"/>
+      <Setter Property="VerticalAlignment" Value="Bottom"/>
+    </Style>
     <Style x:Key="TileLaunchSpinner" TargetType="local:LaunchSpinner">
       <Setter Property="IsActive" Value="{Binding Launching}"/>
       <Setter Property="Animated" Value="{DynamicResource AppSpinnerAnimation}"/>
@@ -16,6 +24,24 @@
       <Setter Property="Height" Value="24"/>
       <Setter Property="HorizontalAlignment" Value="Center"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="TilePlayButton" TargetType="Button">
+      <Setter Property="Visibility" Value="{DynamicResource AppPlayVisibility}"/>
+      <Setter Property="AutomationProperties.Name" Value="{Binding Name, StringFormat=Play options for {0}}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="Button">
+          <Border x:Name="FocusRing" Background="Transparent" CornerRadius="5">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="FocusRing" Property="BorderBrush" Value="{DynamicResource AppAccentText}"/>
+              <Setter TargetName="FocusRing" Property="BorderThickness" Value="1"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value>
+      </Setter>
     </Style>
     <Style x:Key="TileGlow" TargetType="Border">
       <Setter Property="BorderBrush" Value="{DynamicResource AppAccentText}"/>
@@ -69,7 +95,7 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Grid Background="Transparent"><Grid x:Name="TileSurface">
+            <Grid x:Name="TilePressSurface" Background="Transparent" local:UiMotion.Pressed="{TemplateBinding IsPressed}"><Grid x:Name="TileSurface">
             <Border x:Name="HoverGlow" Style="{StaticResource TileGlow}" CornerRadius="{DynamicResource AppGlowCorner}"/>
             <Grid Background="Transparent">
               <Border CornerRadius="{DynamicResource AppTileCorner}" Background="{DynamicResource AppTileSurface}"/>
@@ -93,20 +119,31 @@
                   <ColumnDefinition Width="*"/>
                   <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <StackPanel Margin="0,0,8,0" VerticalAlignment="Bottom">
+                <Grid Margin="0,0,8,0" VerticalAlignment="Bottom">
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" SharedSizeGroup="TileTitleRow"/>
+                    <RowDefinition Height="Auto" SharedSizeGroup="TileInstanceRow"/>
+                    <RowDefinition Height="Auto" SharedSizeGroup="TileStatsRow"/>
+                  </Grid.RowDefinitions>
                   <TextBlock Text="{Binding PlatformStatus}" Visibility="Collapsed" FontFamily="Consolas" FontSize="11" FontWeight="Bold"
                       Foreground="#E3E9E8" Margin="1,0,0,4"/>
-                  <TextBlock x:Name="TileTitle" Text="{Binding Name}" FontSize="{DynamicResource AppTileTitleSize}" FontWeight="Bold"
-                      Foreground="{DynamicResource AppCoverInk}" TextWrapping="Wrap" MaxHeight="44" TextTrimming="CharacterEllipsis"/>
-                  <TextBlock x:Name="TileDetails" Text="{Binding Statistics}" Visibility="{DynamicResource AppStatsVisibility}" FontSize="{DynamicResource AppTileDetailSize}" FontWeight="Medium" Foreground="{DynamicResource AppCoverInk}"
-                      Margin="1,4,0,0" TextWrapping="Wrap" MaxHeight="50" TextTrimming="CharacterEllipsis"/>
-                </StackPanel>
-                <Grid Grid.Column="1" VerticalAlignment="Bottom">
-                  <Border x:Name="PlayCircle" Visibility="{DynamicResource AppPlayVisibility}" Width="34" Height="34"
-                      Background="#C91C2425" CornerRadius="17" BorderBrush="#91DDE3DD" BorderThickness="1">
-                    <Path x:Name="Triangle" Fill="#F4F8EF" Data="M 0,0 L 0,12 L 10,6 Z" Stretch="None"
-                        HorizontalAlignment="Center" VerticalAlignment="Center" Margin="2,0,0,0"/>
+                  <TextBlock Grid.Row="0" x:Name="TileTitle" Text="{Binding Name}" FontSize="{DynamicResource AppTileTitleSize}" FontWeight="Bold"
+                      Foreground="{DynamicResource AppCoverInk}" Style="{StaticResource TileMultilineTitle}"/>
+                  <Border Grid.Row="1" Style="{StaticResource ActiveInstancePill}" Margin="1,2,0,0">
+                    <TextBlock Style="{StaticResource ActiveInstanceCaption}"/>
                   </Border>
+                  <TextBlock Grid.Row="2" x:Name="TileDetails" Typography.NumeralAlignment="Tabular" Text="{Binding Statistics}" Visibility="{DynamicResource AppStatsVisibility}" FontSize="{DynamicResource AppTileDetailSize}" FontWeight="Medium" Foreground="{DynamicResource AppCoverInk}"
+                      Margin="1,4,0,0" TextWrapping="Wrap" MaxHeight="50" TextTrimming="CharacterEllipsis"/>
+                </Grid>
+                <Grid Grid.Column="1" VerticalAlignment="Bottom">
+                  <Button x:Name="PlayButton" Style="{StaticResource TilePlayButton}" MouseEnter="TilePlayMouseEnter"
+                      MouseLeave="TilePlayMouseLeave" Click="TilePlayClick">
+                    <Border x:Name="PlayCircle" Width="34" Height="34"
+                        Background="#C91C2425" CornerRadius="17" BorderBrush="#91DDE3DD" BorderThickness="1">
+                      <Path x:Name="Triangle" Fill="#F4F8EF" Data="M 0,0 L 0,12 L 10,6 Z" Stretch="None"
+                          HorizontalAlignment="Center" VerticalAlignment="Center" Margin="2,0,0,0"/>
+                    </Border>
+                  </Button>
                   <local:LaunchSpinner x:Name="LoadingSpinner" Style="{StaticResource TileLaunchSpinner}" Width="40" Height="40" Margin="-3"/>
                 </Grid>
               </Grid>
@@ -152,7 +189,7 @@
       <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}"/>
       <Setter Property="AutomationProperties.HelpText" Value="{Binding Statistics}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Grid Background="Transparent"><Grid x:Name="TileSurface">
+        <Grid x:Name="TilePressSurface" Background="Transparent" local:UiMotion.Pressed="{TemplateBinding IsPressed}"><Grid x:Name="TileSurface">
         <Border x:Name="HoverGlow" Style="{StaticResource TileGlow}" CornerRadius="{DynamicResource AppGlowCorner}"/>
         <Border x:Name="Frame" CornerRadius="{DynamicResource AppTileCorner}" Background="{DynamicResource AppTileSurface}" BorderBrush="{DynamicResource AppEdge}" BorderThickness="{DynamicResource AppTileOutline}" Padding="5">
           <Grid>
@@ -166,13 +203,23 @@
             </Border>
             <Grid x:Name="LabelArea" Grid.Row="1" Margin="7,8,5,3" VerticalAlignment="Center">
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <StackPanel>
-                <TextBlock x:Name="TileTitle" Text="{Binding Name}" Foreground="{DynamicResource AppText}" FontWeight="SemiBold" FontSize="{DynamicResource AppTileTitleSize}" TextTrimming="CharacterEllipsis"/>
-                <TextBlock x:Name="TileDetails" Text="{Binding Statistics}" Visibility="{DynamicResource AppStatsVisibility}" Foreground="{DynamicResource AppMuted}" FontSize="{DynamicResource AppTileDetailSize}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
-              </StackPanel>
+              <Grid>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto" SharedSizeGroup="TileTitleRow"/>
+                  <RowDefinition Height="Auto" SharedSizeGroup="TileInstanceRow"/>
+                  <RowDefinition Height="Auto" SharedSizeGroup="TileStatsRow"/>
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" x:Name="TileTitle" Text="{Binding Name}" Foreground="{DynamicResource AppText}" FontWeight="SemiBold" FontSize="{DynamicResource AppTileTitleSize}" TextTrimming="CharacterEllipsis"/>
+                <Border Grid.Row="1" Style="{StaticResource ActiveInstancePill}" Margin="0,2,0,0">
+                  <TextBlock Style="{StaticResource ActiveInstanceCaption}"/>
+                </Border>
+                <TextBlock Grid.Row="2" x:Name="TileDetails" Typography.NumeralAlignment="Tabular" Text="{Binding Statistics}" Visibility="{DynamicResource AppStatsVisibility}" Foreground="{DynamicResource AppMuted}" FontSize="{DynamicResource AppTileDetailSize}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+              </Grid>
               <Grid Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
-                <TextBlock Visibility="{DynamicResource AppPlayVisibility}" Text="▶" FontSize="13" Foreground="{DynamicResource AppAccentText}"
-                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <Button x:Name="PlayButton" Style="{StaticResource TilePlayButton}" Width="22" Height="22"
+                    MouseEnter="TilePlayMouseEnter" MouseLeave="TilePlayMouseLeave" Click="TilePlayClick">
+                  <TextBlock Text="▶" FontSize="13" Foreground="{DynamicResource AppAccentText}"/>
+                </Button>
                 <local:LaunchSpinner x:Name="LoadingSpinner" Style="{StaticResource TileLaunchSpinner}" Margin="-3"/>
               </Grid>
             </Grid>
@@ -211,7 +258,7 @@
       <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}"/>
       <Setter Property="AutomationProperties.HelpText" Value="{Binding Statistics}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Grid Background="Transparent"><Grid x:Name="TileSurface">
+        <Grid x:Name="TilePressSurface" Background="Transparent" local:UiMotion.Pressed="{TemplateBinding IsPressed}"><Grid x:Name="TileSurface">
         <Border x:Name="HoverGlow" Style="{StaticResource TileGlow}" CornerRadius="{DynamicResource AppGlowCorner}"/>
         <Border x:Name="Cabinet" Background="{DynamicResource AppTileSurface}" BorderBrush="{DynamicResource AppEdge}" BorderThickness="{DynamicResource AppTileOutline}" CornerRadius="{DynamicResource AppTileCorner}"
             Padding="4">
@@ -225,16 +272,27 @@
                 IsHitTestVisible="False"/>
             <Grid Grid.Row="1" Background="{DynamicResource AppTileSurface}">
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <StackPanel Margin="8,6,5,5">
-                <TextBlock x:Name="TileTitle" Text="{Binding Name}" Foreground="{DynamicResource AppText}" FontWeight="SemiBold" FontSize="{DynamicResource AppTileTitleSize}"
+              <Grid Margin="8,6,5,5">
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto" SharedSizeGroup="TileTitleRow"/>
+                  <RowDefinition Height="Auto" SharedSizeGroup="TileInstanceRow"/>
+                  <RowDefinition Height="Auto" SharedSizeGroup="TileStatsRow"/>
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" x:Name="TileTitle" Text="{Binding Name}" Foreground="{DynamicResource AppText}" FontWeight="SemiBold" FontSize="{DynamicResource AppTileTitleSize}"
                     TextTrimming="CharacterEllipsis"/>
-                <TextBlock x:Name="TileDetails" Text="{Binding Statistics}" Visibility="{DynamicResource AppStatsVisibility}" Foreground="{DynamicResource AppMuted}" FontSize="{DynamicResource AppTileDetailSize}"
-                    Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
-              </StackPanel>
-              <Grid Grid.Column="1" VerticalAlignment="Center" Margin="3,5,5,5">
-                <Border Visibility="{DynamicResource AppPlayVisibility}" Width="28" Height="24" CornerRadius="2" Background="{DynamicResource AppAccentOnDark}">
-                  <TextBlock Text="▶" Foreground="#181A28" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                <Border Grid.Row="1" Style="{StaticResource ActiveInstancePill}" Margin="0,2,0,0">
+                  <TextBlock Style="{StaticResource ActiveInstanceCaption}"/>
                 </Border>
+                <TextBlock Grid.Row="2" x:Name="TileDetails" Typography.NumeralAlignment="Tabular" Text="{Binding Statistics}" Visibility="{DynamicResource AppStatsVisibility}" Foreground="{DynamicResource AppMuted}" FontSize="{DynamicResource AppTileDetailSize}"
+                    Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+              </Grid>
+              <Grid Grid.Column="1" VerticalAlignment="Center" Margin="3,5,5,5">
+                <Button x:Name="PlayButton" Style="{StaticResource TilePlayButton}" MouseEnter="TilePlayMouseEnter"
+                    MouseLeave="TilePlayMouseLeave" Click="TilePlayClick">
+                  <Border Width="28" Height="24" CornerRadius="2" Background="{DynamicResource AppAccentOnDark}">
+                    <TextBlock Text="▶" Foreground="#181A28" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                  </Border>
+                </Button>
                 <local:LaunchSpinner x:Name="LoadingSpinner" Style="{StaticResource TileLaunchSpinner}" Width="30" Height="30" Margin="-3"/>
               </Grid>
             </Grid>
@@ -266,7 +324,7 @@
       <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}"/>
       <Setter Property="AutomationProperties.HelpText" Value="{Binding Statistics}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Grid Background="Transparent"><Grid x:Name="TileSurface">
+        <Grid x:Name="TilePressSurface" Background="Transparent" local:UiMotion.Pressed="{TemplateBinding IsPressed}"><Grid x:Name="TileSurface">
         <Border x:Name="HoverGlow" Style="{StaticResource TileGlow}" CornerRadius="{DynamicResource AppGlowCorner}"/>
         <Border x:Name="Paper" BorderBrush="{DynamicResource AppEdge}" BorderThickness="{DynamicResource AppTileOutline}" Background="{DynamicResource AppTileSurface}" Padding="6" CornerRadius="{DynamicResource AppTileCorner}">
           <Grid>
@@ -278,15 +336,25 @@
             </Border>
             <Grid Grid.Row="2" Margin="3,7,3,3">
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <StackPanel>
-                <TextBlock x:Name="TileTitle" Text="{Binding Name}" FontSize="{DynamicResource AppTileTitleSize}" Foreground="{DynamicResource AppText}"
-                    FontWeight="Bold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="40"/>
-                <TextBlock x:Name="TileDetails" Text="{Binding Statistics}" Visibility="{DynamicResource AppStatsVisibility}" Foreground="{DynamicResource AppMuted}" FontSize="{DynamicResource AppTileDetailSize}" Margin="0,3,0,0"
+              <Grid>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto" SharedSizeGroup="TileTitleRow"/>
+                  <RowDefinition Height="Auto" SharedSizeGroup="TileInstanceRow"/>
+                  <RowDefinition Height="Auto" SharedSizeGroup="TileStatsRow"/>
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" x:Name="TileTitle" Text="{Binding Name}" FontSize="{DynamicResource AppTileTitleSize}" Foreground="{DynamicResource AppText}"
+                    FontWeight="Bold" Style="{StaticResource TileMultilineTitle}"/>
+                <Border Grid.Row="1" Style="{StaticResource ActiveInstancePill}" Margin="0,2,0,0">
+                  <TextBlock Style="{StaticResource ActiveInstanceCaption}"/>
+                </Border>
+                <TextBlock Grid.Row="2" x:Name="TileDetails" Typography.NumeralAlignment="Tabular" Text="{Binding Statistics}" Visibility="{DynamicResource AppStatsVisibility}" Foreground="{DynamicResource AppMuted}" FontSize="{DynamicResource AppTileDetailSize}" Margin="0,3,0,0"
                     TextTrimming="CharacterEllipsis"/>
-              </StackPanel>
+              </Grid>
               <Grid Grid.Column="1" VerticalAlignment="Center" Margin="4,0,0,0">
-                <TextBlock Visibility="{DynamicResource AppPlayVisibility}" Text="↗" Foreground="{DynamicResource AppAccentText}" FontWeight="Bold" FontSize="18"
-                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <Button x:Name="PlayButton" Style="{StaticResource TilePlayButton}" Width="22" Height="22"
+                    MouseEnter="TilePlayMouseEnter" MouseLeave="TilePlayMouseLeave" Click="TilePlayClick">
+                  <TextBlock Text="↗" Foreground="{DynamicResource AppAccentText}" FontWeight="Bold" FontSize="18"/>
+                </Button>
                 <local:LaunchSpinner x:Name="LoadingSpinner" Style="{StaticResource TileLaunchSpinner}" Width="26" Height="26" Margin="-3"/>
               </Grid>
             </Grid>
@@ -313,7 +381,7 @@
       <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}"/>
       <Setter Property="AutomationProperties.HelpText" Value="{Binding Statistics}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Grid Background="Transparent"><Grid x:Name="TileSurface">
+        <Grid x:Name="TilePressSurface" Background="Transparent" local:UiMotion.Pressed="{TemplateBinding IsPressed}"><Grid x:Name="TileSurface">
         <Border x:Name="HoverGlow" Style="{StaticResource TileGlow}" CornerRadius="{DynamicResource AppGlowCorner}"/>
         <Border x:Name="Frame" BorderBrush="{DynamicResource AppEdge}" BorderThickness="{DynamicResource AppTileOutline}" Background="{DynamicResource AppTileSurface}"
             Padding="5" CornerRadius="{DynamicResource AppTileCorner}">
@@ -323,22 +391,34 @@
               <Border.Background><ImageBrush ImageSource="{Binding Artwork}" Stretch="{DynamicResource AppCrop}" Opacity="{DynamicResource AppArtworkOpacity}"/></Border.Background>
             </Border>
             <Border Grid.Column="1" BorderBrush="{DynamicResource AppEdge}" BorderThickness="1,0,0,0" Margin="6,0,0,0" Padding="9,5,3,4">
-              <StackPanel VerticalAlignment="Center">
+              <Grid VerticalAlignment="Center">
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto" SharedSizeGroup="TileTitleRow"/>
+                  <RowDefinition Height="Auto" SharedSizeGroup="TileInstanceRow"/>
+                  <RowDefinition Height="Auto" SharedSizeGroup="TileStatsRow"/>
+                </Grid.RowDefinitions>
                 <TextBlock Text="{Binding SourceStatus}" Visibility="{DynamicResource AppSourceVisibility}" Foreground="{DynamicResource AppAccentText}"
                     FontSize="10" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
-                <TextBlock x:Name="TileTitle" Text="{Binding Name}" Foreground="{DynamicResource AppText}" FontWeight="Bold" FontSize="{DynamicResource AppTileTitleSize}"
+                <TextBlock Grid.Row="1" x:Name="TileTitle" Text="{Binding Name}" Foreground="{DynamicResource AppText}" FontWeight="Bold" FontSize="{DynamicResource AppTileTitleSize}"
                     Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
-                <TextBlock x:Name="TileDetails" Text="{Binding Statistics}" Visibility="{DynamicResource AppStatsVisibility}" Foreground="{DynamicResource AppMuted}"
+                <Border Grid.Row="2" Style="{StaticResource ActiveInstancePill}" Margin="0,2,0,0">
+                  <TextBlock Style="{StaticResource ActiveInstanceCaption}"/>
+                </Border>
+                <TextBlock Grid.Row="3" x:Name="TileDetails" Typography.NumeralAlignment="Tabular" Text="{Binding Statistics}" Visibility="{DynamicResource AppStatsVisibility}" Foreground="{DynamicResource AppMuted}"
                     FontSize="{DynamicResource AppTileDetailSize}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
-              </StackPanel>
+              </Grid>
             </Border>
             <Grid Grid.Column="2" Width="26" Margin="2,0,0,0">
               <Button Width="25" Height="24" VerticalAlignment="Top" Padding="0" Style="{StaticResource ActionButton}" Visibility="{DynamicResource AppEditVisibility}" Click="EditCover"
                   AutomationProperties.Name="{Binding EditName}" ToolTip="{Binding EditName}">
                 <TextBlock Text="&#xE70F;" FontFamily="Segoe MDL2 Assets" FontSize="11"/>
               </Button>
-              <Path Visibility="{DynamicResource AppPlayVisibility}" Data="M 0,0 L 6,5 0,10" Stroke="{DynamicResource AppAccentText}" StrokeThickness="2"
-                  HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10"/>
+              <Button x:Name="PlayButton" Style="{StaticResource TilePlayButton}" Width="24" Height="23" Margin="0,0,0,3"
+                  HorizontalAlignment="Center" VerticalAlignment="Bottom" MouseEnter="TilePlayMouseEnter"
+                  MouseLeave="TilePlayMouseLeave" Click="TilePlayClick">
+                <Path Data="M 0,0 L 6,5 0,10" Stroke="{DynamicResource AppAccentText}" StrokeThickness="2"/>
+              </Button>
               <local:LaunchSpinner x:Name="LoadingSpinner" Style="{StaticResource TileLaunchSpinner}" VerticalAlignment="Bottom" Margin="0,0,0,3"/>
             </Grid>
           </Grid>
@@ -359,7 +439,7 @@
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FontFamily" Value="{DynamicResource AppTileFont}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Grid Background="Transparent"><Grid x:Name="TileSurface">
+        <Grid x:Name="TilePressSurface" Background="Transparent" local:UiMotion.Pressed="{TemplateBinding IsPressed}"><Grid x:Name="TileSurface">
         <Border x:Name="HoverGlow" Style="{StaticResource TileGlow}" CornerRadius="{DynamicResource AppGlowCorner}"/>
         <Border x:Name="Frame" CornerRadius="{DynamicResource AppTileCorner}" Background="{DynamicResource AppPanel}" BorderBrush="{DynamicResource AppEdge}" BorderThickness="{DynamicResource AppTileOutline}" Padding="5"
             RenderTransformOrigin=".5,.5">
@@ -432,12 +512,16 @@
   <Grid x:Name="Page" LayoutTransform="{DynamicResource AppScale}" Background="{DynamicResource AppCanvas}">
     <Border Background="{DynamicResource AppWallpaper}" IsHitTestVisible="False"/>
     <Border Background="{DynamicResource AppTexture}" IsHitTestVisible="False"/>
+    <local:LibraryArtworkBackdrop x:Name="HoverBackdrop" ChromeBrush="{DynamicResource AppPanel}"/>
     <Grid x:Name="Shell">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <Border x:Name="HeaderBar" Background="{DynamicResource AppPanel}" BorderBrush="{DynamicResource AppEdge}" BorderThickness="0,0,0,1" Padding="18,11">
+      <Border x:Name="HeaderBar" Background="Transparent" BorderBrush="{DynamicResource AppEdge}"
+          BorderThickness="1" CornerRadius="{DynamicResource AppChromeCorner}" Margin="10,9,10,0" Padding="14,10">
         <Grid SizeChanged="ResizeHeader">
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <Border x:Name="HeaderAccent" Grid.ColumnSpan="2" Grid.RowSpan="3" Margin="-14,-10"
+              Background="{DynamicResource AppHeaderTint}" CornerRadius="{DynamicResource AppChromeCorner}" IsHitTestVisible="False"/>
           <WrapPanel x:Name="HeaderControls" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
             <Button x:Name="ActivityButton" Visibility="{DynamicResource AppPlaytimeVisibility}" Margin="0,0,10,0"
                 Style="{StaticResource ActionButton}" Background="Transparent" BorderBrush="Transparent" Padding="5,1"
@@ -471,12 +555,9 @@
                 MouseLeftButtonDown="DeveloperLogoClick"/>
             <StackPanel>
               <WrapPanel>
-                <StackPanel Orientation="Horizontal">
-                  <TextBlock x:Name="AppTitle" Text="AppDex" FontSize="24" FontWeight="Bold" FontFamily="{DynamicResource AppDisplayFont}" VerticalAlignment="Center"/>
-                  <TextBlock x:Name="VersionLabel" Text="Beta" FontSize="11" VerticalAlignment="Center" Margin="8,2,0,0" Foreground="{DynamicResource AppMuted}"/>
-                </StackPanel>
+                <TextBlock x:Name="AppTitle" Text="AppDex" FontSize="24" FontWeight="Bold" FontFamily="{DynamicResource AppDisplayFont}" VerticalAlignment="Center"/>
                 <Grid Margin="8,2,0,2" VerticalAlignment="Center" Visibility="{Binding Visibility, ElementName=UpdateAvailableButton}">
-                  <Button x:Name="UpdateAvailableButton" Content="Update available" Click="OpenAvailableUpdate"
+                  <Button x:Name="UpdateAvailableButton" Content="Update available"
                       Style="{StaticResource ActionButton}" Visibility="Collapsed" FontSize="11"
                       Padding="7,3" Background="{DynamicResource AppAccent}" RenderTransformOrigin="0.5,0.5"
                       Foreground="{DynamicResource AppAccentInk}" BorderBrush="{DynamicResource AppAccent}">
@@ -496,22 +577,32 @@
                 VerticalAlignment="Center" Margin="10,0,0,0" MinWidth="44" Padding="9,3"
                 AutomationProperties.Name="Acknowledge startup warning" Click="AcknowledgeStartupWarning"/>
             <TextBlock x:Name="StartupWarning" Foreground="{DynamicResource AppDanger}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="13"
-                Text="Playtime tracking, Quick Launch, and hotkeys require AppDex to be running in the system tray or open. Reopen AppDex manually after restarting Windows to use them."/>
+                Text="Playtime tracking, Quick Launch, and hotkeys need the launcher running. Open it manually after restarting Windows."/>
           </DockPanel>
         </Grid>
       </Border>
       <Grid Grid.Row="1" x:Name="Body">
         <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="175"/><ColumnDefinition x:Name="LibraryColumn"/></Grid.ColumnDefinitions>
-        <Border x:Name="PinnedRail" Background="{DynamicResource AppPanel}" BorderBrush="{DynamicResource AppEdge}" BorderThickness="0,0,1,0" Padding="12,15,12,10">
+        <Border x:Name="PinnedRail" Background="Transparent" BorderBrush="{DynamicResource AppEdge}"
+            BorderThickness="1" CornerRadius="{DynamicResource AppChromeCorner}" Margin="10,9,0,9" Padding="10,13,10,10">
           <DockPanel>
             <StackPanel DockPanel.Dock="Top">
-              <Button x:Name="LibraryHome" Style="{StaticResource ActionButton}" Content="Library" Click="GoHome"
-                  HorizontalContentAlignment="Left" Padding="9,6" Margin="0,0,0,17"/>
+              <Button x:Name="LibraryHome" Style="{StaticResource ActionButton}" Click="GoHome" AutomationProperties.Name="Library"
+                  HorizontalContentAlignment="Left" Padding="9,6" Margin="0,0,0,17">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE80F;" FontSize="13" VerticalAlignment="Center"
+                      Margin="0,0,8,0" Foreground="{DynamicResource AppAccentText}"/>
+                  <TextBlock Text="Library" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
               <TextBlock Text="Pinned" Foreground="{DynamicResource AppMuted}" FontWeight="SemiBold" FontSize="12" Margin="6,0,0,9"/>
             </StackPanel>
-            <local:LibraryScrollViewer x:Name="PinnedScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
-              <StackPanel x:Name="Pinned"/>
-            </local:LibraryScrollViewer>
+            <Grid>
+              <local:LibraryScrollViewer x:Name="PinnedScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
+                <StackPanel x:Name="Pinned"/>
+              </local:LibraryScrollViewer>
+              <local:ScrollEdgeFades Viewer="{Binding ElementName=PinnedScroll}" Tint="{DynamicResource AppPanel}"/>
+            </Grid>
           </DockPanel>
         </Border>
         <Grid x:Name="LibraryArea" Grid.Column="1" Margin="19,13,13,0">
@@ -568,8 +659,9 @@
           <Grid Grid.Row="2" ClipToBounds="True">
             <local:LibraryScrollViewer x:Name="LibraryScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                 CanContentScroll="False">
-              <WrapPanel x:Name="Covers" Margin="6,6,7,0"/>
+              <WrapPanel x:Name="Covers" Grid.IsSharedSizeScope="True" Margin="6,6,7,0"/>
             </local:LibraryScrollViewer>
+            <local:ScrollEdgeFades Viewer="{Binding ElementName=LibraryScroll}" Tint="{DynamicResource AppBackground}"/>
             <ScrollViewer x:Name="EmptyLibraryIntro" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
                 HorizontalScrollBarVisibility="Disabled" VerticalContentAlignment="Center">
               <Border MaxWidth="480" Padding="22" Margin="8,12" HorizontalAlignment="Stretch" VerticalAlignment="Center"
@@ -596,7 +688,7 @@
           </Grid>
         </Grid>
       </Grid>
-      <Border Grid.Row="2" BorderBrush="{DynamicResource AppEdge}" BorderThickness="0,1,0,0" Background="{DynamicResource AppPanel}" Padding="13,6">
+      <Border x:Name="FooterBar" Grid.Row="2" BorderBrush="{DynamicResource AppEdge}" BorderThickness="0,1,0,0" Background="Transparent" Padding="13,6">
         <DockPanel>
           <Button x:Name="BuildNumber" DockPanel.Dock="Right" Margin="12,0,0,0" Padding="0" BorderThickness="0"
               Style="{StaticResource ActionButton}" Background="Transparent" Foreground="{DynamicResource AppMuted}"
@@ -605,13 +697,24 @@
         </DockPanel>
       </Border>
     </Grid>
+    <Canvas x:Name="TilePlayMenuLayer" Visibility="Collapsed" Panel.ZIndex="2">
+      <Border x:Name="TilePlayMenu" Background="{DynamicResource AppPanel}" BorderBrush="{DynamicResource AppEdge}"
+          BorderThickness="1" CornerRadius="{DynamicResource AppControlCorner}" Padding="3" MinWidth="178"
+          MouseEnter="TilePlayMenuMouseEnter" MouseLeave="TilePlayMenuMouseLeave" KeyboardNavigation.TabNavigation="Cycle">
+        <Border.RenderTransform><TranslateTransform x:Name="TilePlayMenuMotion"/></Border.RenderTransform>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel x:Name="TilePlayChoices"/>
+        </ScrollViewer>
+      </Border>
+    </Canvas>
     <Canvas x:Name="MenuLayer" Visibility="Collapsed" Background="Transparent" Panel.ZIndex="2"
         KeyboardNavigation.TabNavigation="Cycle"/>
     <Grid x:Name="PanelLayer" Visibility="Collapsed" Panel.ZIndex="3" ClipToBounds="True" KeyboardNavigation.TabNavigation="Cycle">
       <Border x:Name="PanelScrim" Background="#A0000000" PreviewMouseLeftButtonDown="DismissPanelOnBackdrop"/>
       <local:AppearanceHighlight x:Name="LiveHighlight"/>
-      <Border x:Name="Drawer" Width="485" HorizontalAlignment="Right" VerticalAlignment="Stretch"
-          Background="{DynamicResource AppPanel}" BorderBrush="{DynamicResource AppEdge}" BorderThickness="1,0,0,0" Padding="18,16">
+      <Border x:Name="Drawer" Width="485" HorizontalAlignment="Right" VerticalAlignment="Stretch" Margin="8"
+          Background="{DynamicResource AppPanel}" BorderBrush="{DynamicResource AppEdge}" BorderThickness="1"
+          CornerRadius="{DynamicResource AppChromeCorner}" Padding="18,16">
         <Border.RenderTransform><TranslateTransform x:Name="DrawerMotion"/></Border.RenderTransform>
         <DockPanel>
           <DockPanel DockPanel.Dock="Top" Margin="0,0,0,18">

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Controls.Primitives;
 
 namespace GameShelf
 {
@@ -101,17 +102,23 @@ namespace GameShelf
             if (resources.MergedDictionaries.Count == 0)
                 resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/AppDex;component/src/Views/Controls/Controls.xaml") });
             var look = prefs.Appearance;
+            resources["AppMotion"] = look.Motion;
+            resources["AppDropdownAnimation"] = look.Motion > 0 ? PopupAnimation.Fade : PopupAnimation.None;
             resources["AppBodyFont"] = new FontFamily(look.BodyFont);
             resources["AppDisplayFont"] = new FontFamily(look.HeadingFont);
             resources["AppTileFont"] = new FontFamily(look.TileFont);
             resources["AppBodySize"] = look.BodySize;
             resources["AppHeadingSize"] = look.HeadingSize;
             resources["AppTileTitleSize"] = look.TileTitleSize;
+            double titleLineHeight = Math.Ceiling(look.TileTitleSize * new FontFamily(look.TileFont).LineSpacing);
+            resources["AppTileTitleLineHeight"] = titleLineHeight;
+            resources["AppTileTitleBlockHeight"] = titleLineHeight * 2 + 1;
             resources["AppTileDetailSize"] = look.TileDetailSize;
             resources["AppTileCorner"] = new CornerRadius(look.TileCorner);
             resources["AppGlowCorner"] = new CornerRadius(look.TileCorner == 0 ? 0 : look.TileCorner + 3);
             resources["AppArtworkCorner"] = new CornerRadius(look.ArtworkCorner);
             resources["AppControlCorner"] = new CornerRadius(look.ControlCorner);
+            resources["AppChromeCorner"] = new CornerRadius(look.ControlCorner == 0 ? 0 : Math.Min(28, look.ControlCorner + 8));
             resources["AppTileOutline"] = new Thickness(look.TileOutline);
             resources["AppSideArtworkMax"] = look.SideArtworkWidth;
             resources["AppCrop"] = look.Crop;
@@ -166,6 +173,16 @@ namespace GameShelf
             resources["AppCanvas"] = Canvas(look, canvas);
             Color accent = ReadColor(prefs.Accent);
             resources["AppAccent"] = Brush(accent);
+            var headerTint = new LinearGradientBrush {
+                StartPoint = new Point(0, 0), EndPoint = new Point(1, 1),
+                GradientStops = new GradientStopCollection {
+                    new GradientStop(Color.FromArgb(36, accent.R, accent.G, accent.B), 0),
+                    new GradientStop(Color.FromArgb(17, accent.R, accent.G, accent.B), .24),
+                    new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), .61)
+                }
+            };
+            headerTint.Freeze();
+            resources["AppHeaderTint"] = headerTint;
             resources["AppAccentInk"] = Contrast(accent, Colors.Black) >= Contrast(accent, Colors.White) ? Brushes.Black : Brushes.White;
             Color readable = ReadableAccent(accent, panel, canvas);
             resources["AppAccentText"] = Brush(readable);

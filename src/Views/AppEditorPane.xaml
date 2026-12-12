@@ -45,57 +45,59 @@
     </StackPanel>
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False">
       <StackPanel>
-        <Label Content="App name" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=GameName}"/>
-        <TextBox x:Name="GameName" Style="{StaticResource EditorField}" AutomationProperties.Name="App name"/>
-        <Label Content="Search aliases" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=SearchAliases}" Margin="0,16,0,0"/>
-        <TextBox x:Name="SearchAliases" Style="{StaticResource EditorField}" AutomationProperties.Name="Search aliases"
-            AutomationProperties.HelpText="Enter nicknames separated by commas."/>
-        <StackPanel x:Name="ExecutableFields" Margin="0,15,0,0">
-          <Label Content="App executable" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=Executable}"/>
-          <DockPanel>
-            <Button DockPanel.Dock="Right" Content="Browse…" Style="{StaticResource ActionButton}"
-                Margin="8,0,0,0" Click="BrowseGame" AutomationProperties.Name="Browse for app executable"/>
-            <TextBox x:Name="Executable" Style="{StaticResource EditorField}" AutomationProperties.Name="App executable" HorizontalScrollBarVisibility="Hidden"/>
-          </DockPanel>
+        <StackPanel x:Name="AppDetailsFields">
+          <Label Content="App name" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=GameName}"/>
+          <TextBox x:Name="GameName" Style="{StaticResource EditorField}" AutomationProperties.Name="App name"/>
+          <Label Content="Search aliases" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=SearchAliases}" Margin="0,16,0,0"/>
+          <TextBox x:Name="SearchAliases" Style="{StaticResource EditorField}" AutomationProperties.Name="Search aliases"
+              AutomationProperties.HelpText="Enter nicknames separated by commas."/>
+          <StackPanel x:Name="ExecutableFields" Margin="0,15,0,0">
+            <Label Content="App executable" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=Executable}"/>
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="Browse…" Style="{StaticResource ActionButton}"
+                  Margin="8,0,0,0" Click="BrowseGame" AutomationProperties.Name="Browse for app executable"/>
+              <TextBox x:Name="Executable" Style="{StaticResource EditorField}" AutomationProperties.Name="App executable" HorizontalScrollBarVisibility="Hidden"/>
+            </DockPanel>
+          </StackPanel>
+          <StackPanel x:Name="WebsiteFields" Margin="0,15,0,0" Visibility="Collapsed">
+            <Label Content="Website URL" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=WebsiteAddress}"/>
+            <TextBox x:Name="WebsiteAddress" Style="{StaticResource EditorField}" AutomationProperties.Name="Website URL"
+                AutomationProperties.HelpText="Enter an address starting with https:// or http://."/>
+          </StackPanel>
+          <Button x:Name="OpenFolderButton" Content="Open install folder" Click="OpenInstallFolder"
+              Style="{StaticResource ActionButton}" HorizontalAlignment="Left" Margin="0,9,0,0" Visibility="Collapsed"/>
+          <Label Content="App picture" Style="{StaticResource FieldLabel}" Margin="0,16,0,0"/>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border Height="68" CornerRadius="6" BorderBrush="#546057" BorderThickness="1">
+              <Border.Background><ImageBrush x:Name="PicturePreview" Stretch="UniformToFill"/></Border.Background>
+            </Border>
+            <WrapPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
+              <Button Content="Choose picture…" Click="BrowsePicture" Style="{StaticResource ActionButton}" Margin="0,2,6,2"/>
+              <Button x:Name="ResetPicture" Content="Use default" Click="UseDefaultPicture" Style="{StaticResource ActionButton}" Margin="0,2,0,2"/>
+              <Button x:Name="SteamPicture" Content="Update from Steam" Click="UpdateSteamPicture" Style="{StaticResource ActionButton}"
+                  Margin="0,3,0,0" Visibility="Collapsed"/>
+            </WrapPanel>
+          </Grid>
         </StackPanel>
-        <StackPanel x:Name="WebsiteFields" Margin="0,15,0,0" Visibility="Collapsed">
-          <Label Content="Website URL" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=WebsiteAddress}"/>
-          <TextBox x:Name="WebsiteAddress" Style="{StaticResource EditorField}" AutomationProperties.Name="Website URL"
-              AutomationProperties.HelpText="Enter an address starting with https:// or http://."/>
-        </StackPanel>
-        <Button x:Name="OpenFolderButton" Content="Open install folder" Click="OpenInstallFolder"
-            Style="{StaticResource ActionButton}" HorizontalAlignment="Left" Margin="0,9,0,0" Visibility="Collapsed"/>
-        <Label Content="App picture" Style="{StaticResource FieldLabel}" Margin="0,16,0,0"/>
-        <Grid>
-          <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <Border Height="68" CornerRadius="6" BorderBrush="#546057" BorderThickness="1">
-            <Border.Background><ImageBrush x:Name="PicturePreview" Stretch="UniformToFill"/></Border.Background>
-          </Border>
-          <WrapPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
-            <Button Content="Choose picture…" Click="BrowsePicture" Style="{StaticResource ActionButton}" Margin="0,2,6,2"/>
-            <Button x:Name="ResetPicture" Content="Use default" Click="UseDefaultPicture" Style="{StaticResource ActionButton}" Margin="0,2,0,2"/>
-            <Button x:Name="SteamPicture" Content="Update from Steam" Click="UpdateSteamPicture" Style="{StaticResource ActionButton}"
-                Margin="0,3,0,0" Visibility="Collapsed"/>
-          </WrapPanel>
-        </Grid>
         <StackPanel x:Name="ExecutableLaunchOptions">
-        <Label Content="Launch profiles" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=ProfilePicker}" Margin="0,16,0,0"/>
+        <Label Content="Launch instances" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=ProfilePicker}" Margin="0,16,0,0"/>
         <DockPanel>
           <WrapPanel DockPanel.Dock="Right">
-            <Button Content="Add profile" Click="AddProfile" Style="{StaticResource ActionButton}" Margin="6,0,0,0"/>
+            <Button Content="Add new instance" Click="AddProfile" Style="{StaticResource ActionButton}" Margin="6,0,0,0"/>
             <Button x:Name="RemoveProfileButton" Content="Remove" Click="RemoveProfile" Style="{StaticResource ActionButton}" Margin="6,0,0,0"/>
           </WrapPanel>
-          <ComboBox x:Name="ProfilePicker" Height="32" SelectionChanged="ChangeProfile" AutomationProperties.Name="Launch profile"/>
+          <ComboBox x:Name="ProfilePicker" Height="32" SelectionChanged="ChangeProfile" AutomationProperties.Name="Launch instance"/>
         </DockPanel>
         <StackPanel x:Name="ProfileFields" Visibility="Collapsed">
-          <Label Content="Profile name" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=ProfileName}" Margin="0,8,0,0"/>
-          <TextBox x:Name="ProfileName" Style="{StaticResource EditorField}" AutomationProperties.Name="Profile name"/>
+          <Label Content="Instance name" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=ProfileName}" Margin="0,8,0,0"/>
+          <TextBox x:Name="ProfileName" Style="{StaticResource EditorField}" AutomationProperties.Name="Instance name"/>
           <Label Content="Executable override (optional)" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=ProfileExecutable}" Margin="0,8,0,0"/>
           <DockPanel>
             <Button DockPanel.Dock="Right" Content="Browse…" Style="{StaticResource ActionButton}" Click="BrowseProfileExecutable" Margin="8,0,0,0"/>
-            <TextBox x:Name="ProfileExecutable" Style="{StaticResource EditorField}" AutomationProperties.Name="Profile executable"/>
+            <TextBox x:Name="ProfileExecutable" Style="{StaticResource EditorField}" AutomationProperties.Name="Instance executable"/>
           </DockPanel>
-          <Button x:Name="OpenProfileFolderButton" Content="Open profile folder" Click="OpenInstallFolder"
+          <Button x:Name="OpenProfileFolderButton" Content="Open instance folder" Click="OpenInstallFolder"
               Style="{StaticResource ActionButton}" HorizontalAlignment="Left" Margin="0,6,0,0" Visibility="Collapsed"/>
         </StackPanel>
         <Label Content="Launch arguments (optional)" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=Arguments}" Margin="0,12,0,0"/>

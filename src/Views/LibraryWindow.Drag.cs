@@ -88,6 +88,7 @@ namespace GameShelf
             pressedTile = null;
             var layer = AdornerLayer.GetAdornerLayer(Page);
             if (layer == null || tile.ActualWidth <= 0 || tile.ActualHeight <= 0) return false;
+            CloseTilePlayMenu();
             TileHover.SetDragging(tile, true);
             TileLaunchCue.Clear(tile);
             bool fromPins = ReferenceEquals(tile.Parent, Pinned);
@@ -114,6 +115,7 @@ namespace GameShelf
             };
             // Taking mouse capture can dispatch input before it returns. Reserve the preview first.
             tileDrag = drag;
+            EndArtworkHover();
             try
             {
                 layer.Add(drag.Preview);
@@ -431,6 +433,7 @@ namespace GameShelf
             TileDrag drag = tileDrag;
             if (drag == null) return;
             tileDrag = null;
+            RefreshIdleArtwork();
             CompositionTarget.Rendering -= RenderDragFrame;
             drag.Layer.Remove(drag.Preview);
             if (Mouse.Captured == this) ReleaseMouseCapture();
@@ -487,6 +490,7 @@ namespace GameShelf
             visible.Insert(to, drag.Source);
             visibleIds.RemoveAt(from);
             visibleIds.Insert(to, drag.Id);
+            RefreshIdleArtwork();
         }
 
         private sealed class DragAdorner : Adorner

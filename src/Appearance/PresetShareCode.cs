@@ -46,11 +46,11 @@ namespace GameShelf
 
         internal static AppearancePreset Import(string code, string dataDirectory)
         {
-            if (string.IsNullOrWhiteSpace(code)) throw new InvalidDataException("Paste an AppDex preset code.");
+            if (string.IsNullOrWhiteSpace(code)) throw new InvalidDataException("Paste a preset code.");
             if (code.Length > MaxCodeLength) throw new InvalidDataException("That preset code is too large.");
             code = code.Trim();
             if (!code.StartsWith(Prefix, StringComparison.Ordinal))
-                throw new InvalidDataException("Use a complete AppDex preset code starting with " + Prefix + ".");
+                throw new InvalidDataException("Use a complete preset code starting with " + Prefix + ".");
             string body = code.Substring(Prefix.Length).Replace('-', '+').Replace('_', '/');
             if (body.Any(char.IsWhiteSpace)) body = new string(body.Where(character => !char.IsWhiteSpace(character)).ToArray());
             byte[] payload = Convert.FromBase64String(body.PadRight((body.Length + 3) / 4 * 4, '='));

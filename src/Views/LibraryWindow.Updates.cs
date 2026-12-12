@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
@@ -23,7 +22,6 @@ namespace GameShelf
         private readonly AppUpdates.Poller updatePoller = new AppUpdates.Poller();
         private CancellationTokenSource updateCheck;
         private AppUpdate availableUpdate;
-        internal Process UpdateTrayCoordinator;
         private bool installingUpdate, updatesClosed, showTestUpdate;
         private bool UpdateWindowVisible => !updatesClosed && IsVisible && WindowState != WindowState.Minimized;
         private bool CanCheckUpdates => UpdateWindowVisible && !AppBuild.IsPreview && !installingUpdate;

@@ -1,23 +1,9 @@
 <UserControl x:Class="GameShelf.SettingsPane" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:GameShelf"
     Foreground="{DynamicResource AppText}" FontFamily="{DynamicResource AppBodyFont}" FontSize="{DynamicResource AppBodySize}" UseLayoutRounding="True">
   <UserControl.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Controls/Controls.xaml"/></ResourceDictionary.MergedDictionaries>
-      <Style x:Key="SettingsCard" TargetType="Border">
-        <Setter Property="Background" Value="{DynamicResource AppBackground}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource AppEdge}"/>
-        <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="CornerRadius" Value="{DynamicResource AppControlCorner}"/>
-        <Setter Property="Padding" Value="11,9"/>
-        <Setter Property="Margin" Value="0,0,0,10"/>
-      </Style>
-      <Style x:Key="SettingsHeading" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="13"/>
-        <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="Foreground" Value="{DynamicResource AppMuted}"/>
-        <Setter Property="Margin" Value="5,0,0,4"/>
-      </Style>
       <Style x:Key="PlaytimeWarning" TargetType="TextBlock">
         <Setter Property="Text" Value="Playtime tracking and launch hotkeys will not be functional."/>
         <Setter Property="Foreground" Value="{DynamicResource AppDanger}"/>
@@ -34,7 +20,7 @@
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
           <Border x:Name="Tab" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
-              CornerRadius="6" Padding="5,7">
+              CornerRadius="{DynamicResource AppControlCorner}" Padding="5,7">
             <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <ControlTemplate.Triggers>
@@ -52,58 +38,6 @@
           </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
       </Style>
-      <Style x:Key="SettingSwitch" TargetType="CheckBox">
-        <Setter Property="Foreground" Value="{DynamicResource AppText}"/>
-        <Setter Property="FontSize" Value="{DynamicResource AppBodySize}"/>
-        <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
-          <Border x:Name="Row" Background="Transparent" BorderThickness="1" BorderBrush="Transparent"
-              CornerRadius="6" Padding="4,5" MinHeight="36">
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" TextWrapping="Wrap"
-                  VerticalAlignment="Center" Margin="0,0,8,0"/>
-              <Border Grid.Column="1" x:Name="Track" Width="36" Height="20" CornerRadius="10" VerticalAlignment="Center"
-                  Background="{DynamicResource AppControl}" BorderBrush="{DynamicResource AppEdge}" BorderThickness="1">
-                <Ellipse x:Name="Thumb" Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="3,0"
-                    Fill="{DynamicResource AppMuted}"/>
-              </Border>
-            </Grid>
-          </Border>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsChecked" Value="True">
-              <Setter TargetName="Track" Property="Background" Value="{DynamicResource AppAccent}"/>
-              <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AppAccentText}"/>
-              <Setter TargetName="Thumb" Property="Fill" Value="{DynamicResource AppAccentInk}"/>
-              <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
-            </Trigger>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AppEdge}"/>
-            </Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AppAccentText}"/>
-            </Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate></Setter.Value></Setter>
-      </Style>
-      <Style x:Key="SettingSlider" TargetType="Slider">
-        <Setter Property="Height" Value="24"/>
-        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
-          <Grid>
-            <Border Height="5" CornerRadius="2.5" VerticalAlignment="Center" Background="{DynamicResource AppEdge}"/>
-            <Track x:Name="PART_Track" VerticalAlignment="Center">
-              <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Opacity="0" Focusable="False"/></Track.DecreaseRepeatButton>
-              <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Opacity="0" Focusable="False"/></Track.IncreaseRepeatButton>
-              <Track.Thumb><Thumb Width="16" Height="16">
-                <Thumb.Template><ControlTemplate TargetType="Thumb">
-                  <Border CornerRadius="8" Background="{DynamicResource AppAccent}" BorderBrush="{DynamicResource AppAccentText}" BorderThickness="1"/>
-                </ControlTemplate></Thumb.Template>
-              </Thumb></Track.Thumb>
-            </Track>
-          </Grid>
-        </ControlTemplate></Setter.Value></Setter>
-      </Style>
     </ResourceDictionary>
   </UserControl.Resources>
   <DockPanel>
@@ -114,7 +48,7 @@
       <TabControl.Template><ControlTemplate TargetType="TabControl">
         <Grid>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-          <Border Margin="0,0,0,13" Padding="3" CornerRadius="{DynamicResource AppControlCorner}" Background="{DynamicResource AppBackground}"
+          <Border Margin="0,0,0,13" Padding="3" CornerRadius="{DynamicResource AppChromeCorner}" Background="{DynamicResource AppBackground}"
               BorderBrush="{DynamicResource AppEdge}" BorderThickness="1">
             <UniformGrid Rows="1" IsItemsHost="True" KeyboardNavigation.TabNavigation="Once"/>
           </Border>
@@ -122,82 +56,99 @@
         </Grid>
       </ControlTemplate></TabControl.Template>
       <TabItem Header="Behavior">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <StackPanel>
-            <Border Style="{StaticResource SettingsCard}">
-              <StackPanel>
-                <TextBlock Text="Launching apps" Style="{StaticResource SettingsHeading}"/>
-                <CheckBox x:Name="ConfirmLaunchToggle" Content="Confirm before launching apps" Style="{StaticResource SettingSwitch}"
-                    Checked="ChangeBehavior" Unchecked="ChangeBehavior"/>
-                <Label Content="After launching an app" Padding="4,7,0,5" Foreground="{DynamicResource AppText}"
-                    Target="{Binding ElementName=AfterLaunchPicker}"/>
-                <ComboBox x:Name="AfterLaunchPicker" Height="32" Margin="4,0" AutomationProperties.Name="After launching an app"
-                    SelectionChanged="ChangeBehavior">
-                  <ComboBoxItem Content="Do nothing"/>
-                  <ComboBoxItem Content="Minimize to tray"/>
-                  <ComboBoxItem Content="Fully close AppDex"/>
-                </ComboBox>
-                <TextBlock x:Name="AfterLaunchWarning" Style="{StaticResource PlaytimeWarning}" AutomationProperties.LiveSetting="Polite"/>
-                <Label Content="Quick Launch shortcut" Padding="4,12,0,5" Foreground="{DynamicResource AppText}"
-                    Target="{Binding ElementName=QuickModifiers}"/>
-                <DockPanel Margin="4,0">
-                  <Button DockPanel.Dock="Right" Content="Save shortcut" Style="{DynamicResource ActionButton}" Click="SaveQuickShortcut" Margin="8,0,0,0"/>
-                  <ComboBox x:Name="QuickKey" DockPanel.Dock="Right" Width="58" Margin="8,0,0,0"
-                      AutomationProperties.Name="Quick Launch key"/>
-                  <ComboBox x:Name="QuickModifiers" Height="32" SelectionChanged="ChangeQuickModifiers"
-                      AutomationProperties.Name="Quick Launch modifiers"/>
-                </DockPanel>
-                <TextBlock x:Name="QuickShortcutStatus" TextWrapping="Wrap" Margin="4,4,4,0" Visibility="Collapsed"
-                    AutomationProperties.LiveSetting="Polite"/>
-                <Button Content="Shortcut Manager" Style="{DynamicResource ActionButton}" HorizontalAlignment="Left"
-                    Margin="4,9,0,0" Click="OpenShortcutManager"/>
-              </StackPanel>
-            </Border>
-            <Border Style="{StaticResource SettingsCard}">
-              <StackPanel>
-                <Label Content="On AppDex closure" Padding="4,0,0,5" Foreground="{DynamicResource AppText}"
-                    Target="{Binding ElementName=OnClosePicker}"/>
-                <ComboBox x:Name="OnClosePicker" Height="32" Margin="4,0" AutomationProperties.Name="On AppDex closure"
-                    SelectionChanged="ChangeBehavior">
-                  <ComboBoxItem Content="Minimize to system tray"/>
-                  <ComboBoxItem Content="Fully close AppDex"/>
-                </ComboBox>
-                <TextBlock x:Name="OnCloseWarning" Style="{StaticResource PlaytimeWarning}" AutomationProperties.LiveSetting="Polite"/>
-                <CheckBox x:Name="ConfirmQuitToggle" Content="Confirm before quitting" Style="{StaticResource SettingSwitch}"
-                    Visibility="Collapsed" Checked="ChangeBehavior" Unchecked="ChangeBehavior"/>
-                <StackPanel x:Name="TrayMemorySettings" Margin="0,6,0,0">
-                  <CheckBox x:Name="ReducedTrayMemoryToggle" Content="Reduce tray memory" Style="{StaticResource SettingSwitch}"
-                      Checked="ChangeTrayMemory" Unchecked="ChangeTrayMemory"/>
-                  <TextBlock Text="Closes the library window process in the tray. Playtime tracking and launch hotkeys stay active. Requires an AppDex restart."
-                      Margin="4,0,4,0" TextWrapping="Wrap" Foreground="{DynamicResource AppMuted}"/>
+        <Grid ClipToBounds="True">
+          <ScrollViewer x:Name="BehaviorScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+              <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                  <TextBlock Text="Launching apps" Style="{StaticResource SettingsHeading}"/>
+                  <CheckBox x:Name="ConfirmLaunchToggle" Content="Confirm before launching apps" Style="{StaticResource SettingSwitch}"
+                      Checked="ChangeBehavior" Unchecked="ChangeBehavior"/>
+                  <Label Content="After launching an app" Padding="4,7,0,5" Foreground="{DynamicResource AppText}"
+                      Target="{Binding ElementName=AfterLaunchPicker}"/>
+                  <ComboBox x:Name="AfterLaunchPicker" Height="32" Margin="4,0" AutomationProperties.Name="After launching an app"
+                      SelectionChanged="ChangeBehavior">
+                    <ComboBoxItem Content="Do nothing"/>
+                    <ComboBoxItem Content="Minimize to tray"/>
+                    <ComboBoxItem Content="Quit launcher"/>
+                  </ComboBox>
+                  <TextBlock x:Name="AfterLaunchWarning" Style="{StaticResource PlaytimeWarning}" AutomationProperties.LiveSetting="Polite"/>
+                  <Label Content="Quick Launch shortcut" Padding="4,12,0,5" Foreground="{DynamicResource AppText}"
+                      Target="{Binding ElementName=QuickModifiers}"/>
+                  <DockPanel Margin="4,0">
+                    <Button DockPanel.Dock="Right" Content="Save shortcut" Style="{DynamicResource ActionButton}" Click="SaveQuickShortcut" Margin="8,0,0,0"/>
+                    <ComboBox x:Name="QuickKey" DockPanel.Dock="Right" Width="58" Margin="8,0,0,0"
+                        AutomationProperties.Name="Quick Launch key"/>
+                    <ComboBox x:Name="QuickModifiers" Height="32" SelectionChanged="ChangeQuickModifiers"
+                        AutomationProperties.Name="Quick Launch modifiers"/>
+                  </DockPanel>
+                  <TextBlock x:Name="QuickShortcutStatus" TextWrapping="Wrap" Margin="4,4,4,0" Visibility="Collapsed"
+                      AutomationProperties.LiveSetting="Polite"/>
+                  <Button Content="Shortcut Manager" Style="{DynamicResource ActionButton}" HorizontalAlignment="Left"
+                      Margin="4,9,0,0" Click="OpenShortcutManager"/>
                 </StackPanel>
-              </StackPanel>
-            </Border>
-            <Border Style="{StaticResource SettingsCard}">
-              <StackPanel>
-                <TextBlock Text="Feedback" Style="{StaticResource SettingsHeading}"/>
-                <CheckBox x:Name="UiSoundsToggle" Content="UI sounds" Style="{StaticResource SettingSwitch}"
-                    Checked="ChangeUiSounds" Unchecked="ChangeUiSounds"
-                    AutomationProperties.HelpText="Play quiet sounds when hovering over game tiles, dropping tiles, launching games, or showing an error."/>
-              </StackPanel>
-            </Border>
-            <Border x:Name="LibrarySyncCard" Style="{StaticResource SettingsCard}">
-              <StackPanel>
-                <TextBlock Text="Library sync" Style="{StaticResource SettingsHeading}"/>
-                <CheckBox x:Name="SteamSyncToggle" Content="Sync installed Steam games" Style="{StaticResource SettingSwitch}"
-                    Checked="ChangeLibrarySync" Unchecked="ChangeLibrarySync"/>
-                <CheckBox x:Name="EpicSyncToggle" Content="Sync installed Epic Games titles" Style="{StaticResource SettingSwitch}"
-                    Checked="ChangeLibrarySync" Unchecked="ChangeLibrarySync"/>
-                <TextBlock Text="Automatically add installed games while AppDex is running, including in the system tray. Uninstalled games keep their tiles and playtime."
-                    Margin="4,5,4,0" TextWrapping="Wrap" Foreground="{DynamicResource AppMuted}"/>
-              </StackPanel>
-            </Border>
-            <Border x:Name="EasterEggCard" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
-              <CheckBox x:Name="EasterEggToggle" Content="Activate &quot;???&quot;" Style="{StaticResource SettingSwitch}"
-                  Checked="ChangeEasterEgg" Unchecked="ChangeEasterEgg"/>
-            </Border>
-          </StackPanel>
-        </ScrollViewer>
+              </Border>
+              <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                  <Label Content="When closing the window" Padding="4,0,0,5" Foreground="{DynamicResource AppText}"
+                      Target="{Binding ElementName=OnClosePicker}"/>
+                  <ComboBox x:Name="OnClosePicker" Height="32" Margin="4,0" AutomationProperties.Name="When closing the window"
+                      SelectionChanged="ChangeBehavior">
+                    <ComboBoxItem Content="Minimize to system tray"/>
+                    <ComboBoxItem Content="Quit launcher"/>
+                  </ComboBox>
+                  <TextBlock x:Name="OnCloseWarning" Style="{StaticResource PlaytimeWarning}" AutomationProperties.LiveSetting="Polite"/>
+                  <CheckBox x:Name="ConfirmQuitToggle" Content="Confirm before quitting" Style="{StaticResource SettingSwitch}"
+                      Visibility="Collapsed" Checked="ChangeBehavior" Unchecked="ChangeBehavior"/>
+                  <StackPanel x:Name="TrayMemorySettings" Margin="0,6,0,0">
+                    <CheckBox x:Name="ReducedTrayMemoryToggle" Content="Memory usage optimization" Style="{StaticResource SettingSwitch}"
+                        Checked="ChangeTrayMemory" Unchecked="ChangeTrayMemory"/>
+                    <TextBlock x:Name="TrayMemoryNotice" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
+                        Text="Reopening from the tray may take longer. This mode uses fewer system resources and keeps playtime tracking and hotkeys active."
+                        Margin="4,0,4,0" TextWrapping="Wrap" Foreground="{DynamicResource AppMuted}"/>
+                    <TextBlock Text="Restart the launcher to apply changes."
+                        Margin="4,3,4,0" TextWrapping="Wrap" Foreground="{DynamicResource AppMuted}"/>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                  <TextBlock Text="Feedback" Style="{StaticResource SettingsHeading}"/>
+                  <CheckBox x:Name="UiSoundsToggle" Content="UI sounds" Style="{StaticResource SettingSwitch}"
+                      Checked="ChangeUiSounds" Unchecked="ChangeUiSounds"
+                      AutomationProperties.HelpText="Play quiet sounds when hovering over game tiles, dropping tiles, launching games, or showing an error."/>
+                  <CheckBox x:Name="HoverArtworkToggle" Content="Show game artwork on hover" Style="{StaticResource SettingSwitch}"
+                      Checked="ChangeHoverArtwork" Unchecked="ChangeHoverArtwork"
+                      AutomationProperties.HelpText="Show the hovered game's artwork in the Library corners, or fade in the top result when idle."/>
+                  <TextBlock Text="Custom corner artwork" Margin="5,8,0,3"/>
+                  <TextBlock Text="Show one image in the Library corners all the time." Margin="5,0,0,7"
+                      Foreground="{DynamicResource AppMuted}" TextWrapping="Wrap"/>
+                  <WrapPanel Margin="5,0,0,0">
+                    <Button x:Name="ChooseCornerArtworkButton" Content="Choose image…" Click="ChooseCornerArtwork" Style="{StaticResource ActionButton}"/>
+                    <Button x:Name="ClearCornerArtworkButton" Content="Remove override" Click="ClearCornerArtwork" Style="{StaticResource ActionButton}"
+                        Margin="6,0,0,0" Visibility="Collapsed"/>
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+              <Border x:Name="LibrarySyncCard" Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                  <TextBlock Text="Library sync" Style="{StaticResource SettingsHeading}"/>
+                  <CheckBox x:Name="SteamSyncToggle" Content="Sync installed Steam games" Style="{StaticResource SettingSwitch}"
+                      Checked="ChangeLibrarySync" Unchecked="ChangeLibrarySync"/>
+                  <CheckBox x:Name="EpicSyncToggle" Content="Sync installed Epic Games titles" Style="{StaticResource SettingSwitch}"
+                      Checked="ChangeLibrarySync" Unchecked="ChangeLibrarySync"/>
+                  <TextBlock Text="Automatically add installed games while the launcher is open or in the tray. Uninstalled games keep their tiles and playtime."
+                      Margin="4,5,4,0" TextWrapping="Wrap" Foreground="{DynamicResource AppMuted}"/>
+                </StackPanel>
+              </Border>
+              <Border x:Name="EasterEggCard" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
+                <CheckBox x:Name="EasterEggToggle" Content="Activate &quot;???&quot;" Style="{StaticResource SettingSwitch}"
+                    Checked="ChangeEasterEgg" Unchecked="ChangeEasterEgg"/>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+          <local:ScrollEdgeFades Viewer="{Binding ElementName=BehaviorScroll}" Tint="{DynamicResource AppPanel}"/>
+        </Grid>
       </TabItem>
       <TabItem Header="Appearance">
         <ContentControl x:Name="AppearanceHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>

@@ -317,13 +317,28 @@ namespace GameShelf
             SelectProfile(ProfilePicker.SelectedIndex);
         }
 
-        private void AddProfile(object sender, RoutedEventArgs e)
+        private void AddProfile(object sender, RoutedEventArgs e) => AddInstance();
+
+        internal void PrepareNewInstance()
+        {
+            ShowInstanceFields();
+            SaveButton.Content = "Save instance";
+            AddInstance();
+        }
+
+        private void AddInstance()
         {
             SaveProfileFields();
             int number = 1;
-            while (draft.Profiles.Any(profile => string.Equals(profile.Name, "Profile " + number, StringComparison.OrdinalIgnoreCase))) number++;
-            draft.Profiles.Add(new LaunchProfile { Name = "Profile " + number, Arguments = draft.Arguments });
+            while (draft.Profiles.Any(profile => string.Equals(profile.Name, "Instance " + number, StringComparison.OrdinalIgnoreCase))) number++;
+            draft.Profiles.Add(new LaunchProfile { Name = "Instance " + number, Arguments = draft.Arguments });
             SelectProfile(draft.Profiles.Count);
+            FocusInstanceName();
+        }
+
+        private void FocusInstanceName()
+        {
+            ProfileName.BringIntoView();
             ProfileName.Focus();
             ProfileName.SelectAll();
         }
@@ -337,17 +352,32 @@ namespace GameShelf
 
         private void BrowseProfileExecutable(object sender, RoutedEventArgs e)
         {
-            var dialog = new OpenFileDialog { Title = "Choose profile executable", Filter = "Windows executables (*.exe)|*.exe" };
+            var dialog = new OpenFileDialog { Title = "Choose instance executable", Filter = "Windows executables (*.exe)|*.exe" };
             if (dialog.ShowDialog(Window.GetWindow(this)) == true) ProfileExecutable.Text = dialog.FileName;
+        }
+
+        private void SelectSavedProfile(LaunchProfile profile)
+        {
+            if (profile == null) return;
+            int index = draft.Profiles.FindIndex(candidate => candidate.Name == profile.Name);
+            if (index >= 0) SelectProfile(index + 1);
+        }
+
+        internal void FocusInstance(LaunchProfile profile)
+        {
+            ShowInstanceFields();
+            SelectSavedProfile(profile);
+            FocusInstanceName();
+        }
+
+        private void ShowInstanceFields()
+        {
+            AppDetailsFields.Visibility = PlayStatsFields.Visibility = RemoveAppButton.Visibility = Visibility.Collapsed;
         }
 
         internal void FocusShortcut(LaunchProfile profile)
         {
-            if (profile != null)
-            {
-                int index = draft.Profiles.FindIndex(candidate => candidate.Name == profile.Name);
-                if (index >= 0) SelectProfile(index + 1);
-            }
+            SelectSavedProfile(profile);
             RecordShortcut.BringIntoView();
             RecordShortcut.Focus();
         }

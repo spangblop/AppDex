@@ -15,7 +15,9 @@ namespace GameShelf
         {
             internal readonly string Label;
             internal readonly Action Select;
-            internal MenuChoice(string label, Action select) { Label = label; Select = select; }
+            internal readonly bool Selected;
+            internal MenuChoice(string label, Action select, bool selected = false)
+            { Label = label; Select = select; Selected = selected; }
         }
 
         private IInputElement panelFocus;
@@ -26,13 +28,10 @@ namespace GameShelf
         private int panelTransition;
         private int launchNoticeVersion;
         private bool panelOpen;
+        private bool IsMenuOpen => MenuLayer.IsVisible && MenuLayer.IsHitTestVisible;
 
-        private DoubleAnimation Motion(double from, double to, int milliseconds)
-        {
-            return new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(milliseconds * preferences.Appearance.Motion)) {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop
-            };
-        }
+        private DoubleAnimation Motion(double from, double to, int milliseconds) =>
+            UiMotion.Ease(from, to, milliseconds, preferences.Appearance.Motion);
 
         private void ShowErrorToast(string message)
         {
@@ -64,6 +63,7 @@ namespace GameShelf
         private void ShowPanel(string title, FrameworkElement content, UIElement initialFocus = null)
         {
             HighlightAppearance(AppearanceTarget.None);
+            CloseTilePlayMenu();
             CloseMenu();
             EndTileDrag(false);
             if (!panelOpen) panelFocus = Keyboard.FocusedElement;
@@ -73,12 +73,12 @@ namespace GameShelf
             DrawerContent.Content = content;
             PanelLayer.Visibility = Visibility.Visible;
             UpdateInputAvailability();
-            double scrim = content is SettingsPane ? .42 : 1;
+            double scrim = content is SettingsPane || content is QuickLaunchSettingsPane ? .42 : 1;
             PanelScrim.Opacity = scrim;
-            PanelScrim.BeginAnimation(OpacityProperty, Motion(0, scrim, 190));
-            AnimateOffset(DrawerMotion, TranslateTransform.XProperty, Math.Min(Drawer.Width, 145), 0, 235);
+            PanelScrim.BeginAnimation(OpacityProperty, Motion(0, scrim, UiMotion.OpenMilliseconds));
+            AnimateOffset(DrawerMotion, TranslateTransform.XProperty, 26, 0, UiMotion.OpenMilliseconds);
             Drawer.Opacity = 1;
-            Drawer.BeginAnimation(OpacityProperty, Motion(.55, 1, 195));
+            Drawer.BeginAnimation(OpacityProperty, Motion(.55, 1, UiMotion.OpenMilliseconds));
             Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(delegate
             {
                 if (panelOpen && ReferenceEquals(DrawerContent.Content, content)) (initialFocus ?? CloseDrawerButton).Focus();
@@ -95,10 +95,10 @@ namespace GameShelf
             int transition = ++panelTransition;
             double scrim = PanelScrim.Opacity;
             PanelScrim.Opacity = 0;
-            PanelScrim.BeginAnimation(OpacityProperty, Motion(scrim, 0, 155));
+            PanelScrim.BeginAnimation(OpacityProperty, Motion(scrim, 0, UiMotion.CloseMilliseconds));
             double from = DrawerMotion.X;
             DrawerMotion.BeginAnimation(TranslateTransform.XProperty, null);
-            var motion = Motion(from, Math.Min(Drawer.Width, 150), 155);
+            var motion = Motion(from, 20, UiMotion.CloseMilliseconds);
             motion.Completed += delegate
             {
                 if (transition != panelTransition) return;
@@ -110,8 +110,9 @@ namespace GameShelf
                 panelFocus = null;
             };
             DrawerMotion.BeginAnimation(TranslateTransform.XProperty, motion);
+            double opacity = Drawer.Opacity;
             Drawer.Opacity = 0;
-            Drawer.BeginAnimation(OpacityProperty, Motion(1, 0, 155));
+            Drawer.BeginAnimation(OpacityProperty, Motion(opacity, 0, UiMotion.CloseMilliseconds));
         }
 
         private void RestoreFocus(IInputElement target)
@@ -126,6 +127,8 @@ namespace GameShelf
         {
             bool quitOpen = QuitLayer.Visibility == Visibility.Visible;
             Shell.IsEnabled = !quitOpen && PanelLayer.Visibility != Visibility.Visible;
+            if (!Shell.IsEnabled) EndArtworkHover();
+            else RefreshIdleArtwork();
             PanelLayer.IsEnabled = !quitOpen;
         }
 
@@ -137,6 +140,7 @@ namespace GameShelf
                 return;
             }
             if (QuitLayer.Visibility == Visibility.Visible) return;
+            CloseTilePlayMenu();
             HighlightAppearance(AppearanceTarget.None);
             CloseMenu();
             EndTileDrag(false);
@@ -217,7 +221,9 @@ namespace GameShelf
 
         private void ShowPopover(FrameworkElement anchor, Point? cursor, FrameworkElement content, UIElement initialFocus, bool dropdown = false)
         {
+            CloseTilePlayMenu();
             CloseMenu();
+            MenuLayer.Children.Clear();
             menuFocus = Keyboard.FocusedElement;
             var menu = new Border { CornerRadius = new CornerRadius(preferences.Appearance.ControlCorner), Padding = new Thickness(dropdown ? 0 : 5),
                 BorderThickness = new Thickness(1), Child = content, MinWidth = dropdown ? anchor.ActualWidth : 174 };
@@ -230,20 +236,31 @@ namespace GameShelf
             MenuLayer.Children.Add(menu);
             openDropdown = dropdown ? anchor as ToggleButton : null;
             if (openDropdown != null) openDropdown.IsChecked = true;
+            MenuLayer.IsHitTestVisible = true;
             MenuLayer.Visibility = Visibility.Visible;
-            menu.BeginAnimation(OpacityProperty, Motion(.2, 1, 150));
+            EndArtworkHover();
+            var slide = new TranslateTransform();
+            menu.RenderTransform = slide;
+            UiMotion.Reveal(menu, slide, -6);
             initialFocus?.Focus();
         }
 
         private void CloseMenu()
         {
-            if (MenuLayer.Visibility != Visibility.Visible) return;
+            if (!IsMenuOpen) return;
+            MenuLayer.IsHitTestVisible = false;
             if (openDropdown != null) openDropdown.IsChecked = false;
             openDropdown = null;
-            MenuLayer.Children.Clear();
-            MenuLayer.Visibility = Visibility.Collapsed;
+            var menu = (Border)MenuLayer.Children[0];
+            UiMotion.Dismiss(menu, (TranslateTransform)menu.RenderTransform, -5, delegate
+            {
+                if (IsMenuOpen || !MenuLayer.Children.Contains(menu)) return;
+                MenuLayer.Children.Clear();
+                MenuLayer.Visibility = Visibility.Collapsed;
+            });
             RestoreFocus(menuFocus);
             menuFocus = null;
+            RefreshIdleArtwork();
         }
 
         private void SwitchDropdownOnMouseDown(object sender, MouseButtonEventArgs e)

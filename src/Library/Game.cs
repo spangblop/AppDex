@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -27,12 +28,16 @@ namespace GameShelf
         public bool Custom { get; private set; }
         public GameSettings Settings { get; private set; }
         public ImageSource DefaultArtwork => defaultArtwork ?? (defaultArtwork = LoadDefaultArtwork());
-        public ImageSource Artwork => artwork ?? (artwork = loadPicture?.Invoke() ?? DefaultArtwork);
+        public ImageSource Artwork => artwork ?? (preloadArtwork ? null : artwork = loadPicture?.Invoke() ?? DefaultArtwork);
+        internal bool HasArtwork => artwork != null;
         public long Launches { get; private set; }
         public long PlayTicks { get; private set; }
         public bool Playing { get; private set; }
         public bool Launching { get; private set; }
         public string LiveSession { get; private set; }
+        public string ActiveInstanceName => Settings.LaunchProfiles.FirstOrDefault(profile => profile.InstanceId == preferredInstanceId)?.Name ??
+            (Settings.LaunchProfiles.Any() ? "Vanilla" : null);
+        private string preferredInstanceId;
         private string expectedSessionProfile;
         private DateTime expectedProfileUntil;
         internal string RequestedSessionProfile => expectedProfileUntil >= DateTime.UtcNow ? expectedSessionProfile : null;
@@ -40,7 +45,8 @@ namespace GameShelf
         public string Statistics { get; private set; }
         public string PlatformStatus { get; private set; }
         public string AccessibleName { get { return Launching ? "Opening " + Name :
-            IsInstalled == false && !Playing ? Name + ", not installed" : "Play " + Name; } }
+            IsInstalled == false && !Playing ? Name + ", not installed" :
+            "Play " + Name + (ActiveInstanceName == null ? "" : " (" + ActiveInstanceName + ")"); } }
         public string EditName { get { return "Edit " + Name; } }
         public event PropertyChangedEventHandler PropertyChanged;
         private readonly string defaultTarget;
@@ -48,6 +54,14 @@ namespace GameShelf
         private readonly Func<ImageSource> loadDefaultArtwork;
         private Func<ImageSource> loadPicture;
         private ImageSource artwork, defaultArtwork;
+        private bool preloadArtwork;
+        private int artworkRevision;
+        private static readonly Lazy<ImageSource> fallbackArtwork = new Lazy<ImageSource>(() =>
+        {
+            var image = CustomBackdrop();
+            image.Freeze();
+            return image;
+        });
         private string[] searchWords;
 
         private Game(string name, string platform, string target, string art, string aliases = "", bool custom = false, Func<ImageSource> steamCover = null)
@@ -62,7 +76,15 @@ namespace GameShelf
             UpdateStatistics(0, 0, false);
             loadDefaultArtwork = steamCover;
             if (!custom && !art.StartsWith("steam-", StringComparison.Ordinal) && !art.StartsWith("epic-", StringComparison.Ordinal))
-                loadDefaultArtwork = () => new BitmapImage(new Uri("pack://application:,,,/AppDex;component/Assets/" + art + ".jpg"));
+                loadDefaultArtwork = () =>
+                {
+                    var image = new BitmapImage();
+                    image.BeginInit();
+                    image.CacheOption = BitmapCacheOption.OnLoad;
+                    image.UriSource = new Uri("pack://application:,,,/AppDex;component/Assets/" + art + ".jpg");
+                    image.EndInit();
+                    return image;
+                };
         }
 
         internal static Game CustomGame(GameSettings settings)
@@ -93,13 +115,37 @@ namespace GameShelf
 
         private ImageSource LoadDefaultArtwork()
         {
-            var picture = loadDefaultArtwork?.Invoke() ?? CustomBackdrop();
+            var picture = loadDefaultArtwork?.Invoke() ?? fallbackArtwork.Value;
             picture.Freeze();
             return picture;
         }
 
+        internal void UseArtworkPreload() => preloadArtwork = true;
+
+        internal async Task LoadArtworkInBackground()
+        {
+            if (artwork != null) return;
+            var picture = loadPicture;
+            var fallback = defaultArtwork;
+            int revision = artworkRevision;
+            var image = await Task.Run(() =>
+            {
+                try { return picture?.Invoke() ?? fallback ?? LoadDefaultArtwork(); }
+                catch (Exception error) when (error is IOException || error is UnauthorizedAccessException ||
+                    error is NotSupportedException || error is FileFormatException)
+                {
+                    return fallbackArtwork.Value;
+                }
+            });
+            if (revision != artworkRevision) return;
+            artwork = image;
+            if (picture == null) defaultArtwork = image;
+            Changed(nameof(Artwork));
+        }
+
         internal void ReleaseArtwork()
         {
+            artworkRevision++;
             artwork = null;
             defaultArtwork = null;
         }
@@ -129,8 +175,10 @@ namespace GameShelf
             Settings = settings;
             UpdateSearchWords();
             loadPicture = picture;
+            artworkRevision++;
             artwork = null;
             Changed("Name");
+            Changed(nameof(ActiveInstanceName));
             Changed("AccessibleName");
             Changed("EditName");
             Changed("Target");
@@ -169,6 +217,14 @@ namespace GameShelf
             if (notify != null) notify(this, new PropertyChangedEventArgs(property));
         }
 
+        internal void SetPreferredInstance(string instanceId)
+        {
+            if (preferredInstanceId == instanceId) return;
+            preferredInstanceId = instanceId;
+            Changed(nameof(ActiveInstanceName));
+            Changed(nameof(AccessibleName));
+        }
+
         internal void SetLaunching(bool launching)
         {
             if (Launching == launching) return;
@@ -188,6 +244,7 @@ namespace GameShelf
 
         public void UpdateStatistics(long launches, long ticks, bool active)
         {
+            bool launchCountChanged = Launches != launches;
             Launches = launches;
             PlayTicks = ticks;
             if (Playing != active)
@@ -197,6 +254,7 @@ namespace GameShelf
                 Changed("SourceStatus");
                 Changed("AccessibleName");
             }
+            if (launchCountChanged) Changed(nameof(Launches));
             string summary = string.Format("{0:N0} {1}  ·  {2}", launches, launches == 1 ? "launch" : "launches", FormatPlaytime(ticks));
             if (Statistics != summary) { Statistics = summary; Changed("Statistics"); }
             string platform = active ? Platform + "  ·  PLAYING" : Platform;
