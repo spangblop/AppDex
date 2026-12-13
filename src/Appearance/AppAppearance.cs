@@ -31,6 +31,7 @@ namespace GameShelf
         private static string wallpaperPath;
         private static ImageSource wallpaper;
         internal const string DefaultAccent = "#C7F876";
+        internal const double DefaultScale = 1.1;
         internal const string DefaultHeadingFont = "Arial";
         private const string SerifHeading = "Baskervville, Georgia";
         private static readonly AppStyle[] LegacyLooks =
@@ -62,11 +63,20 @@ namespace GameShelf
         internal static AppearancePreset BuiltInPreset(int index)
         {
             return new AppearancePreset {
-                Name = PresetNames[index], Appearance = Defaults(index), Scale = 1, Accent = DefaultAccent
+                Name = PresetNames[index], Appearance = index == 0 ? Defaults() : FromLegacyStyle(index),
+                Scale = index == 0 ? DefaultScale : 1, Accent = DefaultAccent
             };
         }
 
-        internal static AppearanceOptions Defaults(int previousStyle = 0)
+        internal static AppearanceOptions Defaults()
+        {
+            var options = FromLegacyStyle(0);
+            options.Width = 279;
+            options.Height = 166;
+            return options;
+        }
+
+        internal static AppearanceOptions FromLegacyStyle(int previousStyle)
         {
             int index = previousStyle >= 0 && previousStyle < LegacyLooks.Length ? previousStyle : 0;
             var look = LegacyLooks[index];

@@ -55,7 +55,7 @@ namespace GameShelf
                 }
                 var preferences = LibraryPreferences.Load(Path.Combine(AppBuild.DataDirectory, "preferences.json"));
                 if (preferences.ReducedTrayMemory && !AppBuild.IsPreview)
-                    ReducedMemoryTray.Run(signal, atSignIn, preferences);
+                    ReducedMemoryTray.Run(signal, atSignIn, preferences, AppBuild.DataDirectory);
                 else RunStandalone(signal, atSignIn);
             }
         }
@@ -117,6 +117,7 @@ namespace GameShelf
                 window.ResetActivityRequested += ResetGameActivity;
                 window.WebsiteOpened += RecordWebsiteOpen;
                 window.SaveActivityRequested += () => book?.Save(file);
+                window.RefreshActivityRequested += () => Record(false);
                 window.ValidateGameShortcut = (game, modifiers, key) => hotkeys.Validate(window.Games, game, modifiers, key);
                 window.ValidateGameShortcuts = (game, draft) => hotkeys.ValidateDraft(window.Games, game, draft);
                 window.ResumeGame = ResumeRunningGame;

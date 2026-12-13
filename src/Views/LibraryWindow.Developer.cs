@@ -1,12 +1,14 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.IO;
 using System.IO.MemoryMappedFiles;
+#if !APPDEX_MANUAL_DOWNLOAD
+using System.IO;
 using System.Net.Http;
 using System.Runtime.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+#endif
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -74,6 +76,11 @@ namespace GameShelf
             toast.HorizontalAlignment = HorizontalAlignment.Left;
             toast.Margin = new Thickness(0, 10, 0, 0);
             toast.Click += delegate { ShowErrorToast(" Working notification that tells you things aren't working"); };
+            var whatsNew = SmallButton("Show what's new");
+            whatsNew.HorizontalAlignment = HorizontalAlignment.Left;
+            whatsNew.Margin = new Thickness(0, 10, 0, 0);
+            whatsNew.Visibility = WhatsNew.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
+            whatsNew.Click += delegate { OpenWhatsNew(); };
             var feedback = SmallButton("Feature request");
             feedback.HorizontalAlignment = HorizontalAlignment.Left;
             feedback.Margin = new Thickness(0, 10, 0, 0);
@@ -87,7 +94,7 @@ namespace GameShelf
 #if !APPDEX_MANUAL_DOWNLOAD
                 check, status, testUpdate, history,
 #endif
-                toast, feedback,
+                toast, whatsNew, feedback,
                 CreateEasterEggDeveloperToggle(feedback)
             } };
             Action refreshMemory = delegate

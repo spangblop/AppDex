@@ -58,7 +58,7 @@ namespace GameShelf
             if (previousSlot == slot) return;
             pins.PreviewSlot = slot;
             Pinned.MinHeight = slot.HasValue && pins.SourceIndex < 0
-                ? pins.SlotTop(pins.Slots.Length) + preferences.Appearance.PinHeight + 7 : 0;
+                ? pins.SlotTop(pins.Slots.Length) + PinnedTileHeight + 7 : 0;
             int remaining = 0;
             for (int index = 0; index < pins.Cards.Length; index++)
             {

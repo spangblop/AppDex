@@ -27,7 +27,8 @@ namespace GameShelf
         [DataMember(EmitDefaultValue = false)] public int Style;
         [DataMember] public AppearanceOptions Appearance = AppAppearance.Defaults();
         [DataMember(EmitDefaultValue = false)] public List<AppearancePreset> Presets = new List<AppearancePreset>();
-        [DataMember] public double Scale = 1;
+        [DataMember] public double Scale = AppAppearance.DefaultScale;
+        [DataMember(EmitDefaultValue = false)] public bool DisableResponsiveScaling;
         [DataMember] public string Accent = AppAppearance.DefaultAccent;
         // Read the marker written by Beta 0.6.2 and remove it the next time preferences are saved.
         [DataMember(EmitDefaultValue = false)] private bool blueAccentMigrated;
@@ -51,11 +52,14 @@ namespace GameShelf
         [DataMember(EmitDefaultValue = false)] public int? QuickLaunchKey;
         [DataMember(EmitDefaultValue = false)] public QuickLaunchAppearance QuickLaunchLook = new QuickLaunchAppearance();
         [DataMember(EmitDefaultValue = false)] public Dictionary<string, string> SelectedInstances = new Dictionary<string, string>(StringComparer.Ordinal);
-        [DataMember(EmitDefaultValue = false)] public bool SawVersionOneIntro;
+        // Keep the earlier acknowledgement when a profile is opened by an older build.
+        [DataMember(EmitDefaultValue = false)] public bool SawVersionOneIntro = false;
+        [DataMember(EmitDefaultValue = false)] public string LastSeenWhatsNewVersion;
         [DataMember(EmitDefaultValue = false)] public bool SyncSteam;
         [DataMember(EmitDefaultValue = false)] public bool SyncEpic;
         [DataMember] public List<string> Order = new List<string>();
         [DataMember] public List<string> Pins = new List<string>();
+        [DataMember(EmitDefaultValue = false)] public bool PinnedSidebarCollapsed;
         [DataMember] public List<AppGroup> Groups = new List<AppGroup>();
         [DataMember(EmitDefaultValue = false)] public List<string> DiceBlacklist = new List<string>();
 
@@ -80,7 +84,7 @@ namespace GameShelf
                         prefs.Source = Math.Max(0, Math.Min(4, prefs.Source));
                         if (prefs.StartupChoice.HasValue && !Enum.IsDefined(typeof(StartupMode), prefs.StartupChoice.Value))
                             prefs.StartupChoice = null;
-                        if (prefs.Appearance == null) prefs.Appearance = AppAppearance.Defaults(prefs.Style);
+                        if (prefs.Appearance == null) prefs.Appearance = AppAppearance.FromLegacyStyle(prefs.Style);
                         prefs.Appearance.Normalize();
                         if (prefs.QuickLaunchLook == null) prefs.QuickLaunchLook = new QuickLaunchAppearance();
                         prefs.QuickLaunchLook.Normalize();

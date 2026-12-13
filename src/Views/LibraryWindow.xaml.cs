@@ -12,6 +12,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
@@ -41,6 +42,7 @@ namespace GameShelf
         internal event Action<Game> ResetActivityRequested;
         internal event Action<Game> WebsiteOpened;
         internal event Action SaveActivityRequested;
+        internal event Action RefreshActivityRequested;
         internal event Action GameShortcutsChanged;
         internal event Action QuickLaunchLookChanged;
         internal event Action LibraryChanged;
@@ -87,6 +89,8 @@ namespace GameShelf
         private bool fullscreen;
         private bool activityOrderDirty;
         private WindowState previousState;
+        private double interfaceScale;
+        private double tileScaleFactor = 1;
 
         private sealed class PendingLaunch
         {
@@ -130,6 +134,7 @@ namespace GameShelf
                 ImportButton, AddGameButton, ToolsButton, DiceButton };
             Title = AppBuild.Name;
             BuildNumber.Content = "Build " + AppBuild.VersionLabel;
+            WhatsNewButton.Visibility = WhatsNew.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
 #if !APPDEX_MANUAL_DOWNLOAD
             UpdateAvailableButton.Click += OpenAvailableUpdate;
 #endif
@@ -213,22 +218,26 @@ namespace GameShelf
             DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int));
         }
 
-        private void OpenSettings(object sender, RoutedEventArgs e)
+        private void OpenSettings(object sender, RoutedEventArgs e) => ShowSettings();
+
+        private void ShowSettings(Func<SettingsPane, UIElement> selectSetting = null)
         {
             try
             {
                 var settings = new SettingsPane(preferences, QueuePreferences, delegate
                 {
                     AppAppearance.Apply(preferences, showWallpaper: IsVisible || keepLibraryWarm);
+                    ApplyResponsiveSizing(ClientArea.RenderSize);
 #if !APPDEX_MANUAL_DOWNLOAD
                     RefreshUpdatePulse();
 #endif
                     ApplyWindowChrome();
                     RenderLibrary();
-                }, Path.GetDirectoryName(catalog.PreferencesFile));
+                }, ResizeTiles, Path.GetDirectoryName(catalog.PreferencesFile));
                 settings.Closed += ClosePanel;
                 settings.HighlightChanged += HighlightAppearance;
                 settings.LibrarySyncChanged += UpdateLibrarySync;
+                settings.ResponsiveScalingChanged += () => ApplyResponsiveSizing(ClientArea.RenderSize);
                 settings.EasterEggChanged += RenderLibrary;
                 settings.RegisterQuickShortcut = RegisterQuickShortcut;
                 settings.ShortcutManagerRequested += ShowShortcutManager;
@@ -243,7 +252,7 @@ namespace GameShelf
                 settings.SetCornerArtworkOverride(File.Exists(catalog.CornerArtworkFile));
                 settings.CornerArtworkRequested += () => ChooseCustomCornerArtwork(settings);
                 settings.ClearCornerArtworkRequested += () => RemoveCustomCornerArtwork(settings);
-                ShowPanel("Settings", settings);
+                ShowPanel("Settings", settings, selectSetting?.Invoke(settings));
             }
             catch (Exception error) { Announce("Couldn't open settings. " + error.Message); }
         }
@@ -298,6 +307,36 @@ namespace GameShelf
             Grid.SetColumn(HeaderControls, narrow ? 0 : 1);
             Grid.SetColumnSpan(HeaderControls, narrow ? 2 : 1);
             HeaderControls.Margin = narrow ? new Thickness(0, 7, 0, 0) : new Thickness(10, 0, 0, 0);
+        }
+
+        private void ResizeInterface(object sender, SizeChangedEventArgs e) => ApplyResponsiveSizing(e.NewSize);
+
+        private void ApplyResponsiveSizing(Size client)
+        {
+            if (WindowState == WindowState.Minimized || client.Width <= 0 || client.Height <= 0) return;
+            // Measure the unscaled client area so the next layout cannot feed back into the scale calculation.
+            double room = preferences.DisableResponsiveScaling ? 1 : Math.Min(1, Math.Min(client.Width / 1440, client.Height / 900));
+            double fit = Math.Max(.78, 1 - (1 - room) * .55);
+            double scale = room == 1 ? preferences.Scale : Math.Max(.75, Math.Round(preferences.Scale * fit, 2));
+            double tileFactor = Math.Max(.94, Math.Round(1 - (1 - room) * .13, 2));
+            bool scaleChanged = interfaceScale != scale;
+            bool tileScaleChanged = tileScaleFactor != tileFactor;
+            if (!scaleChanged && !tileScaleChanged) return;
+            EndTileDrag(false);
+            CloseTilePlayMenu();
+            CloseMenu();
+            if (scaleChanged)
+            {
+                interfaceScale = scale;
+                var transform = new ScaleTransform(scale, scale);
+                transform.Freeze();
+                Resources["AppScale"] = transform;
+            }
+            if (tileScaleChanged)
+            {
+                tileScaleFactor = tileFactor;
+                ResizeTiles();
+            }
         }
 
         private void InitializeStartupPicker(StartupRegistration registration)
@@ -412,10 +451,14 @@ namespace GameShelf
 
         private void Edit(Game game) => EditProfile(game, null, false);
 
-        private void EditProfile(Game game, LaunchProfile profile, bool focusShortcut, bool addWebsite = false, bool addInstance = false)
+        private void EditProfile(Game game, LaunchProfile profile, bool focusShortcut, bool addWebsite = false, bool addInstance = false,
+            Func<AppEditorPane, UIElement> selectSetting = null)
         {
             if (catalog.LoadError != null) { Announce(catalog.LoadError); return; }
             var editor = new AppEditorPane(catalog, game, addWebsite);
+            if (game != null && tiles.TryGetValue(game.Id, out var tile) && TilePart(tile, "ArtworkSurface") is ArtworkBorder artwork)
+                editor.SetArtworkPreviewFrame(artwork.RenderSize, artwork.Fit);
+            else editor.SetArtworkPreviewFrame(new Size(preferences.Appearance.Width, preferences.Appearance.Height), preferences.Appearance.Crop);
             editor.ValidateShortcut = ValidateGameShortcut;
             editor.ValidateShortcuts = ValidateGameShortcuts;
             editor.Closed += focusShortcut ? (Action)ShowShortcutManager : ClosePanel;
@@ -435,6 +478,7 @@ namespace GameShelf
                     SearchBox.Clear();
                 }
                 CommitPreferences();
+                if (game != null && missingExecutables.ContainsKey(game.Id)) CheckLibraryHealth();
                 Announce((game == null ? "Added " : "Saved changes to ") + editor.Result.Name + ".");
                 GameShortcutsChanged?.Invoke();
                 if (focusShortcut) ShowShortcutManager();
@@ -443,7 +487,7 @@ namespace GameShelf
             string title = game == null ? (website ? "Add website" : "Add app") : (website ? "Edit website" : "Edit app");
             if (addInstance) title = "Add new instance";
             else if (profile != null && !focusShortcut) title = "Edit instances";
-            ShowPanel(title, editor);
+            ShowPanel(title, editor, selectSetting?.Invoke(editor));
             if (focusShortcut) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => editor.FocusShortcut(profile)));
             else if (addInstance) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(editor.PrepareNewInstance));
             else if (profile != null) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => editor.FocusInstance(profile)));
@@ -539,8 +583,6 @@ namespace GameShelf
                 ? !System.IO.File.Exists(profile.Executable)
                 : game.IsInstalled == false && !game.Playing);
         }
-
-        internal void LaunchFromShortcut(Game game) => LaunchFromShortcutProfile(game, null);
 
         internal void LaunchFromShortcutProfile(Game game, LaunchProfile profile)
         {
@@ -683,8 +725,17 @@ namespace GameShelf
         private void ExpireLaunches(long now)
         {
             PollingDiagnostics.Record(PollSource.LaunchTimeout);
-            foreach (var entry in pending.Where(entry => entry.Key.Launching && now >= entry.Value.Deadline).ToArray())
-                FinishLaunch(entry.Key, "Couldn't detect " + entry.Key.Name + " running.", error: true, keepDispatch: true);
+            var expired = pending.Where(entry => entry.Key.Launching && now >= entry.Value.Deadline).ToArray();
+            if (expired.Length != 0) RefreshActivityRequested?.Invoke();
+            foreach (var entry in expired.Where(entry => entry.Key.Launching))
+            {
+                var game = entry.Key;
+                string tracking = game.Settings.TrackingExecutable;
+                string message = tracking == null
+                    ? "Couldn't detect " + game.Name + " running. Choose a tracking executable in Edit App if this keeps happening."
+                    : "Couldn't detect " + game.Name + " running. Verify that " + Path.GetFileName(tracking) + " starts with the game.";
+                FinishLaunch(game, message, error: true, keepDispatch: true);
+            }
             UpdateLaunchWatch();
         }
 

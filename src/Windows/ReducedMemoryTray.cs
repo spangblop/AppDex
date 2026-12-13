@@ -21,7 +21,8 @@ namespace GameShelf
         private const int TrayWorkingSetOffset = sizeof(long);
         internal const int TrayPollsOffset = TrayWorkingSetOffset + sizeof(long);
         private const int SharedStatusSize = TrayPollsOffset + PollingDiagnostics.TrayBytes;
-        private readonly string activityFile = Path.Combine(AppBuild.DataDirectory, "activity.json");
+        private readonly string profileDirectory;
+        private readonly string activityFile;
         private readonly int session;
         private readonly Forms.NotifyIcon tray;
         private readonly Forms.ToolStripItem quickItem;
@@ -42,7 +43,7 @@ namespace GameShelf
         private bool syncSteam, syncEpic;
 
         private ReducedMemoryTray(Forms.NotifyIcon tray, Forms.ToolStripItem quickItem, Forms.Timer timer,
-            EventWaitHandle reveal, MemoryMappedViewAccessor activityHandoff, string viewId)
+            EventWaitHandle reveal, MemoryMappedViewAccessor activityHandoff, string viewId, string profileDirectory)
         {
             this.tray = tray;
             this.quickItem = quickItem;
@@ -50,6 +51,8 @@ namespace GameShelf
             this.reveal = reveal;
             this.activityHandoff = activityHandoff;
             this.viewId = viewId;
+            this.profileDirectory = profileDirectory;
+            activityFile = Path.Combine(profileDirectory, "activity.json");
             using (var process = Process.GetCurrentProcess()) session = process.SessionId;
         }
 
@@ -66,7 +69,7 @@ namespace GameShelf
             return true;
         }
 
-        internal static void Run(EventWaitHandle open, bool atSignIn, LibraryPreferences preferences)
+        internal static void Run(EventWaitHandle open, bool atSignIn, LibraryPreferences preferences, string profileDirectory)
         {
             string viewId = Guid.NewGuid().ToString("N");
             using (var reveal = new EventWaitHandle(false, EventResetMode.AutoReset, ViewSignalPrefix + viewId))
@@ -81,7 +84,7 @@ namespace GameShelf
                 menu.Items.Add("Open " + AppBuild.Name);
                 var quick = menu.Items.Add("Quick launch");
                 var quit = menu.Items.Add("Quit " + AppBuild.Name);
-                var host = new ReducedMemoryTray(tray, quick, timer, reveal, sample, viewId);
+                var host = new ReducedMemoryTray(tray, quick, timer, reveal, sample, viewId, profileDirectory);
                 menu.Items[0].Click += delegate { host.ShowWindow(); };
                 quick.Click += delegate { host.ShowWindow("quick"); };
                 quit.Click += delegate { host.Quit(); };
@@ -114,7 +117,7 @@ namespace GameShelf
 
         private void ResumeTray()
         {
-            catalog = new GameCatalog(AppBuild.DataDirectory);
+            catalog = new GameCatalog(profileDirectory);
             var preferences = LibraryPreferences.Load(catalog.PreferencesFile);
             syncSteam = preferences.SyncSteam;
             syncEpic = preferences.SyncEpic;

@@ -29,6 +29,8 @@ namespace GameShelf
         [DataMember(EmitDefaultValue = false)] public string Executable;
         [DataMember(EmitDefaultValue = false)] public string Arguments;
         [DataMember(EmitDefaultValue = false)] public string Picture;
+        [DataMember(EmitDefaultValue = false)] public string TrackingExecutable;
+        [DataMember(EmitDefaultValue = false)] public ArtworkPlacement? ArtworkPlacement;
         [DataMember(EmitDefaultValue = false)] public uint SteamAppId;
         [DataMember(EmitDefaultValue = false)] public bool Removed;
         [DataMember(EmitDefaultValue = false)] public string EpicUri;
@@ -248,6 +250,8 @@ namespace GameShelf
             var existing = Games.FirstOrDefault(g => g.Id == draft.Id);
             bool website = existing?.IsWebsite ?? draft.WebUrl != null;
             bool custom = existing == null || existing.Custom;
+            draft.ArtworkPlacement = draft.ArtworkPlacement?.Normalize();
+            if (draft.ArtworkPlacement?.IsDefault == true) draft.ArtworkPlacement = null;
             if (website)
             {
                 draft.WebUrl = Game.WebsiteUrl(draft.WebUrl);
@@ -255,11 +259,22 @@ namespace GameShelf
                 draft.Profiles = null;
                 draft.EpicUri = draft.EpicArguments = null;
                 draft.SteamAppId = 0;
+                draft.TrackingExecutable = null;
             }
             else
             {
                 draft.WebUrl = null;
                 ValidateProfiles(draft, existing);
+                draft.TrackingExecutable = GameProcesses.NormalizeTrackingPath(draft.TrackingExecutable);
+                if (draft.TrackingExecutable != null)
+                {
+                    if (!string.Equals(existing?.Settings.TrackingExecutable, draft.TrackingExecutable, StringComparison.OrdinalIgnoreCase) &&
+                        !File.Exists(draft.TrackingExecutable))
+                        throw new FileNotFoundException("The tracking executable could not be found.", draft.TrackingExecutable);
+                    var duplicate = Games.FirstOrDefault(other => other != existing &&
+                        GameProcesses.TrackingPaths(other).Contains(draft.TrackingExecutable, StringComparer.OrdinalIgnoreCase));
+                    if (duplicate != null) throw new ArgumentException(duplicate.Name + " already tracks that executable.");
+                }
             }
             if (custom && !website)
             {

@@ -28,7 +28,7 @@ namespace GameShelf
         internal Func<int, int, bool> Capture;
         internal Action<Game, LaunchProfile> LaunchProfile;
 
-        private static IEnumerable<(LaunchProfile Profile, int Modifiers, int Key)> Bindings(GameSettings settings)
+        internal static IEnumerable<(LaunchProfile Profile, int Modifiers, int Key)> Bindings(GameSettings settings)
         {
             if (settings.ShortcutKey != 0) yield return (null, settings.ShortcutModifiers, settings.ShortcutKey);
             foreach (var profile in settings.LaunchProfiles.Where(profile => profile.ShortcutKey != 0))

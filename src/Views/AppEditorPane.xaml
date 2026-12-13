@@ -1,4 +1,4 @@
-<UserControl x:Class="GameShelf.AppEditorPane" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Foreground="{DynamicResource AppText}" FontFamily="{DynamicResource AppBodyFont}" FontSize="{DynamicResource AppBodySize}" UseLayoutRounding="True">
+<UserControl x:Class="GameShelf.AppEditorPane" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:GameShelf" Foreground="{DynamicResource AppText}" FontFamily="{DynamicResource AppBodyFont}" FontSize="{DynamicResource AppBodySize}" UseLayoutRounding="True">
   <UserControl.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Controls/Controls.xaml"/></ResourceDictionary.MergedDictionaries>
@@ -69,9 +69,7 @@
           <Label Content="App picture" Style="{StaticResource FieldLabel}" Margin="0,16,0,0"/>
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Border Height="68" CornerRadius="6" BorderBrush="#546057" BorderThickness="1">
-              <Border.Background><ImageBrush x:Name="PicturePreview" Stretch="UniformToFill"/></Border.Background>
-            </Border>
+            <local:ArtworkBorder x:Name="PicturePreview" Height="68" CornerRadius="6" BorderBrush="#546057" BorderThickness="1"/>
             <WrapPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
               <Button Content="Choose picture…" Click="BrowsePicture" Style="{StaticResource ActionButton}" Margin="0,2,6,2"/>
               <Button x:Name="ResetPicture" Content="Use default" Click="UseDefaultPicture" Style="{StaticResource ActionButton}" Margin="0,2,0,2"/>
@@ -79,6 +77,28 @@
                   Margin="0,3,0,0" Visibility="Collapsed"/>
             </WrapPanel>
           </Grid>
+          <Expander x:Name="ArtworkPosition" Header="Position artwork" Margin="0,10,0,0" Foreground="{DynamicResource AppText}">
+            <StackPanel x:Name="ArtworkPositionPane" Margin="0,7,0,0" SizeChanged="ResizeArtworkPreview">
+              <local:ArtworkBorder x:Name="ArtworkPositionPreview" Width="320" Height="180" HorizontalAlignment="Left"
+                  CornerRadius="{DynamicResource AppTileCorner}" BorderBrush="{DynamicResource AppEdge}" BorderThickness="1">
+                <Thumb Cursor="SizeAll" DragStarted="BeginArtworkPan" DragDelta="PanArtwork" DragCompleted="FinishArtworkPan"
+                    PreviewKeyDown="PositionArtworkWithKeys"
+                    AutomationProperties.Name="Move artwork" AutomationProperties.HelpText="Drag or use the arrow keys to move the artwork.">
+                  <Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="Transparent"/></ControlTemplate></Thumb.Template>
+                </Thumb>
+              </local:ArtworkBorder>
+              <TextBlock Text="Drag to move, or use the arrow keys to fine-tune." Margin="0,5,0,0"
+                  TextWrapping="Wrap" Foreground="{DynamicResource AppMuted}"/>
+              <DockPanel Margin="0,5,0,0">
+                <TextBlock Text="Zoom" DockPanel.Dock="Left" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ArtworkZoomValue" Text="100%" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                <Slider x:Name="ArtworkZoom" Minimum="1" Maximum="3" Value="1" SmallChange=".05" LargeChange=".15"
+                    Style="{StaticResource SettingSlider}" AutomationProperties.Name="Artwork zoom" ValueChanged="ChangeArtworkZoom"/>
+              </DockPanel>
+              <Button Content="Reset positioning" Click="ResetArtworkPosition" Style="{StaticResource ActionButton}"
+                  HorizontalAlignment="Left" Margin="0,4,0,0"/>
+            </StackPanel>
+          </Expander>
         </StackPanel>
         <StackPanel x:Name="ExecutableLaunchOptions">
         <Label Content="Launch instances" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=ProfilePicker}" Margin="0,16,0,0"/>
@@ -104,6 +124,20 @@
         <TextBox x:Name="Arguments" Style="{StaticResource EditorField}" AutomationProperties.Name="Launch arguments" HorizontalScrollBarVisibility="Hidden"/>
         <TextBlock Text="Use quotes around values that contain spaces." Foreground="{DynamicResource AppMuted}" FontSize="12"
             Margin="0,5,0,2" TextWrapping="Wrap"/>
+        <Label Content="Tracking executable (optional)" Style="{StaticResource FieldLabel}"
+            Target="{Binding ElementName=TrackingExecutable}" Margin="0,12,0,0"/>
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Browse…" Style="{StaticResource ActionButton}" Margin="8,0,0,0"
+              Click="BrowseTrackingExecutable" AutomationProperties.Name="Browse for tracking executable"/>
+          <TextBox x:Name="TrackingExecutable" Style="{StaticResource EditorField}" TextChanged="ClearTrackingStatus"
+              AutomationProperties.Name="Tracking executable"/>
+        </DockPanel>
+        <TextBlock Text="Choose the game process if a separate launcher starts it. AppDex uses it for launch confirmation and playtime."
+            Foreground="{DynamicResource AppMuted}" Margin="0,5,0,4" TextWrapping="Wrap"/>
+        <Button x:Name="CheckTrackingButton" Content="Check if running" Style="{StaticResource ActionButton}"
+            HorizontalAlignment="Left" Click="CheckTrackingExecutable"/>
+        <TextBlock x:Name="TrackingStatus" Foreground="{DynamicResource AppMuted}" TextWrapping="Wrap"
+            Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>
         <Label Content="Launch shortcut" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=RecordShortcut}" Margin="0,16,0,0"/>
         <WrapPanel>

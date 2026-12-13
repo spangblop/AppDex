@@ -16,8 +16,9 @@ namespace GameShelf
             internal readonly string Label;
             internal readonly Action Select;
             internal readonly bool Selected;
-            internal MenuChoice(string label, Action select, bool selected = false)
-            { Label = label; Select = select; Selected = selected; }
+            internal readonly string ToolTip;
+            internal MenuChoice(string label, Action select, bool selected = false, string toolTip = null)
+            { Label = label; Select = select; Selected = selected; ToolTip = toolTip; }
         }
 
         private IInputElement panelFocus;
@@ -60,7 +61,7 @@ namespace GameShelf
                 transform.BeginAnimation(property, Motion(from, to, milliseconds));
         }
 
-        private void ShowPanel(string title, FrameworkElement content, UIElement initialFocus = null)
+        private void ShowPanel(string title, FrameworkElement content, UIElement initialFocus = null, bool centered = false)
         {
             HighlightAppearance(AppearanceTarget.None);
             CloseTilePlayMenu();
@@ -69,20 +70,32 @@ namespace GameShelf
             if (!panelOpen) panelFocus = Keyboard.FocusedElement;
             panelTransition++;
             panelOpen = true;
+            Drawer.HorizontalAlignment = centered ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+            Drawer.VerticalAlignment = centered ? VerticalAlignment.Center : VerticalAlignment.Stretch;
+            ResizeDrawer(Page.ActualWidth);
             DrawerTitle.Text = title;
             DrawerContent.Content = content;
             PanelLayer.Visibility = Visibility.Visible;
             UpdateInputAvailability();
-            double scrim = content is SettingsPane || content is QuickLaunchSettingsPane ? .42 : 1;
+            double scrim = centered ? .75 : (content is SettingsPane || content is QuickLaunchSettingsPane ? .42 : 1);
             PanelScrim.Opacity = scrim;
             PanelScrim.BeginAnimation(OpacityProperty, Motion(0, scrim, UiMotion.OpenMilliseconds));
-            AnimateOffset(DrawerMotion, TranslateTransform.XProperty, 26, 0, UiMotion.OpenMilliseconds);
+            AnimateOffset(DrawerMotion, TranslateTransform.XProperty, centered ? 0 : 26, 0, UiMotion.OpenMilliseconds);
             Drawer.Opacity = 1;
             Drawer.BeginAnimation(OpacityProperty, Motion(.55, 1, UiMotion.OpenMilliseconds));
             Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(delegate
             {
-                if (panelOpen && ReferenceEquals(DrawerContent.Content, content)) (initialFocus ?? CloseDrawerButton).Focus();
+                if (!panelOpen || !ReferenceEquals(DrawerContent.Content, content)) return;
+                if (initialFocus is FrameworkElement target) target.BringIntoView();
+                (initialFocus ?? CloseDrawerButton).Focus();
             }));
+        }
+
+        private void ResizeDrawer(double available)
+        {
+            if (available <= 0) return;
+            double maxWidth = Drawer.HorizontalAlignment == HorizontalAlignment.Center ? 830 : 490;
+            Drawer.Width = Math.Min(maxWidth, Math.Max(0, available - Drawer.Margin.Left - Drawer.Margin.Right));
         }
 
         private void ClosePanel()
@@ -98,7 +111,7 @@ namespace GameShelf
             PanelScrim.BeginAnimation(OpacityProperty, Motion(scrim, 0, UiMotion.CloseMilliseconds));
             double from = DrawerMotion.X;
             DrawerMotion.BeginAnimation(TranslateTransform.XProperty, null);
-            var motion = Motion(from, 20, UiMotion.CloseMilliseconds);
+            var motion = Motion(from, Drawer.HorizontalAlignment == HorizontalAlignment.Center ? 0 : 20, UiMotion.CloseMilliseconds);
             motion.Completed += delegate
             {
                 if (transition != panelTransition) return;
@@ -108,6 +121,7 @@ namespace GameShelf
                 UpdateInputAvailability();
                 if (!QuitLayer.IsVisible) RestoreFocus(panelFocus);
                 panelFocus = null;
+                QueueWhatsNew();
             };
             DrawerMotion.BeginAnimation(TranslateTransform.XProperty, motion);
             double opacity = Drawer.Opacity;
@@ -156,6 +170,7 @@ namespace GameShelf
             UpdateInputAvailability();
             RestoreFocus(quitFocus);
             quitFocus = null;
+            QueueWhatsNew();
         }
 
         private void KeepOpen(object sender, RoutedEventArgs e) { DismissQuit(); }
@@ -200,6 +215,7 @@ namespace GameShelf
                     ? new Button { Content = choice.Label, Style = (Style)FindResource("DropdownMenuOption") }
                     : SmallButton(choice.Label);
                 line.HorizontalContentAlignment = HorizontalAlignment.Left;
+                line.ToolTip = choice.ToolTip;
                 if (!dropdown) line.Margin = new Thickness(0, 0, 0, 3);
                 line.Click += delegate { CloseMenu(); choice.Select(); };
                 options.Children.Add(line);
@@ -261,6 +277,7 @@ namespace GameShelf
             RestoreFocus(menuFocus);
             menuFocus = null;
             RefreshIdleArtwork();
+            QueueWhatsNew();
         }
 
         private void SwitchDropdownOnMouseDown(object sender, MouseButtonEventArgs e)

@@ -90,6 +90,10 @@
               </Border>
               <Border Style="{StaticResource SettingsCard}">
                 <StackPanel>
+                  <TextBlock Text="Window" Style="{StaticResource SettingsHeading}"/>
+                  <CheckBox x:Name="ResponsiveScalingToggle" Content="Auto-scale with window" Style="{StaticResource SettingSwitch}"
+                      Checked="ChangeResponsiveScaling" Unchecked="ChangeResponsiveScaling"
+                      AutomationProperties.HelpText="Scale the interface and tiles to fit smaller windows."/>
                   <Label Content="When closing the window" Padding="4,0,0,5" Foreground="{DynamicResource AppText}"
                       Target="{Binding ElementName=OnClosePicker}"/>
                   <ComboBox x:Name="OnClosePicker" Height="32" Margin="4,0" AutomationProperties.Name="When closing the window"
@@ -150,7 +154,7 @@
           <local:ScrollEdgeFades Viewer="{Binding ElementName=BehaviorScroll}" Tint="{DynamicResource AppPanel}"/>
         </Grid>
       </TabItem>
-      <TabItem Header="Appearance">
+      <TabItem x:Name="AppearanceTab" Header="Appearance">
         <ContentControl x:Name="AppearanceHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
       </TabItem>
     </TabControl>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -6,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -16,32 +18,49 @@ namespace GameShelf
 {
     internal sealed class AppearanceEditor : DockPanel
     {
-        private static readonly string[] Sections = { "Presets", "Tiles & artwork", "Typography", "Colors", "Library layout", "Motion & effects" };
+        private enum Section { Tiles, Text, Colors, Layout, Effects, Presets }
+        private enum TileSection { Shape, Artwork, Details }
+
+        private static readonly string[] Sections = { "Tiles", "Text", "Colors", "Layout", "Effects", "Presets" };
         private static readonly string[] FontsOnPc = Fonts.SystemFontFamilies.Select(font => font.Source).Concat(new[] { "Papyrus" })
             .Distinct(StringComparer.CurrentCultureIgnoreCase)
             .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
         private readonly LibraryPreferences preferences;
         private readonly string dataDirectory;
-        private readonly Action apply, save;
+        private readonly Action apply, resizeTiles, save;
         private readonly DispatcherTimer delay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(140) };
         private readonly StackPanel fields = new StackPanel();
-        private readonly ComboBox category;
+        private readonly TileAppearancePreview preview = new TileAppearancePreview();
+        private readonly UniformGrid navigation = new UniformGrid { Rows = 1, Columns = 6 };
+        private readonly UniformGrid tileNavigation = new UniformGrid { Rows = 1, Columns = 3 };
+        private readonly RadioButton[] sectionButtons, tileButtons;
+        private readonly Border tileNavigationFrame;
+        private readonly List<Action> numberReadouts = new List<Action>();
+        private readonly ScrollViewer scroll;
         private readonly Button undo;
+        private readonly Slider uiScale = new Slider {
+            Minimum = 75, Maximum = 150, SmallChange = 5, LargeChange = 10,
+            TickFrequency = 5, IsSnapToTickEnabled = true
+        };
+        private Section section;
+        private TileSection tileSection;
+        private AppearanceTarget highlightedTarget;
         private ComboBox builtInPicker;
         private AppearancePreset previousAppearance;
         private FrameworkElement highlightedRow;
         private readonly VisualBrush sampleBrush = new VisualBrush { Stretch = Stretch.Uniform };
         private readonly Grid sample = new Grid { Width = 86, Height = 42, Visibility = Visibility.Hidden, IsHitTestVisible = false };
         private readonly AppearanceHighlight sampleHighlight = new AppearanceHighlight();
-        private bool dirty;
+        private bool dirty, tileSizeDirty;
         internal event Action<AppearanceTarget> HighlightChanged;
 
-        internal AppearanceEditor(LibraryPreferences preferences, Action apply, Action save, string dataDirectory)
+        internal AppearanceEditor(LibraryPreferences preferences, Action apply, Action resizeTiles, Action save, string dataDirectory)
         {
             this.preferences = preferences;
             this.dataDirectory = dataDirectory;
             this.apply = apply;
+            this.resizeTiles = resizeTiles;
             this.save = save;
             undo = ActionButton("Undo", delegate
             {
@@ -63,39 +82,175 @@ namespace GameShelf
             SetDock(footer, Dock.Bottom);
             Children.Add(footer);
 
-            category = Picker("Appearance category", Sections, 0);
-            category.Margin = new Thickness(0, 0, 0, 9);
-            SetDock(category, Dock.Top);
-            Children.Add(category);
-            var scroll = new ScrollViewer { Content = fields, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            sectionButtons = AddNavigation(navigation, Sections, index =>
+            {
+                section = (Section)index;
+                LoadSection();
+            });
+            tileButtons = AddNavigation(tileNavigation, new[] { "Shape", "Artwork", "Details" }, index =>
+            {
+                tileSection = (TileSection)index;
+                LoadSection();
+            });
+            tileNavigationFrame = NavigationFrame(tileNavigation);
+            var content = new StackPanel
+            {
+                Children = { CreateScaleSlider(), preview, NavigationFrame(navigation), tileNavigationFrame, fields }
+            };
+            scroll = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             var fades = new ScrollEdgeFades { Viewer = scroll };
             fades.SetResourceReference(ScrollEdgeFades.TintProperty, "AppPanel");
             Children.Add(new Grid { Children = { scroll, fades }, ClipToBounds = true });
-            category.SelectionChanged += delegate { LoadSection(); };
+
+            preview.PartSelected += OpenPreviewPart;
+            preview.Resized += ResizeTile;
+            preview.ResizePreviewChanged += RefreshNumbers;
+            preview.ResizeFinished += Commit;
+            SizeChanged += delegate
+            {
+                navigation.Rows = ActualWidth < 365 ? 2 : 1;
+                navigation.Columns = navigation.Rows == 2 ? 3 : 6;
+                preview.SetAvailableHeight(ActualHeight);
+            };
             delay.Tick += delegate { Commit(); };
             Unloaded += delegate { ClearHighlight(); Commit(); };
+            preview.Reflect(preferences.Appearance);
             LoadSection();
+        }
+
+        private DockPanel CreateScaleSlider()
+        {
+            const string label = "UI scale";
+            uiScale.Value = preferences.Scale * 100;
+            uiScale.SetResourceReference(StyleProperty, "SettingSlider");
+            AutomationProperties.SetName(uiScale, label);
+            uiScale.ToolTip = "Sets the base size of the interface. Changes apply when you release the slider.";
+            var caption = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+            var value = new TextBlock { Text = Percentage(preferences.Scale), Width = 43, TextAlignment = TextAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+            value.SetResourceReference(TextBlock.ForegroundProperty, "AppAccentText");
+            SetDock(value, Dock.Right);
+            var row = new DockPanel { Margin = new Thickness(2, 0, 2, 8), Background = Brushes.Transparent,
+                Children = { value, caption, uiScale } };
+            Track(row, AppearanceTarget.Scale);
+
+            bool usingPointer = false;
+            void ApplyScale()
+            {
+                double scale = uiScale.Value / 100;
+                if (Math.Abs(preferences.Scale - scale) < .0001) return;
+                preferences.Scale = scale;
+                Changed();
+            }
+            row.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler((sender, e) =>
+            {
+                if (uiScale.IsMouseOver) usingPointer = true;
+            }), true);
+            row.AddHandler(PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler((sender, e) =>
+            {
+                if (!usingPointer) return;
+                usingPointer = false;
+                ApplyScale();
+            }), true);
+            uiScale.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((sender, e) => usingPointer = true), true);
+            uiScale.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((sender, e) =>
+            {
+                usingPointer = false;
+                if (e.Canceled) uiScale.Value = preferences.Scale * 100;
+                else ApplyScale();
+            }), true);
+            uiScale.ValueChanged += (sender, e) =>
+            {
+                value.Text = Percentage(e.NewValue / 100);
+                if (!usingPointer && !uiScale.IsMouseCaptureWithin) ApplyScale();
+            };
+            return row;
+        }
+
+        private static Border NavigationFrame(UniformGrid choices)
+        {
+            var frame = new Border { Child = choices, Padding = new Thickness(2),
+                BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 9) };
+            frame.SetResourceReference(Border.BackgroundProperty, "AppBackground");
+            frame.SetResourceReference(Border.BorderBrushProperty, "AppEdge");
+            frame.SetResourceReference(Border.CornerRadiusProperty, "AppControlCorner");
+            return frame;
+        }
+
+        private static RadioButton[] AddNavigation(UniformGrid panel, string[] labels, Action<int> select)
+        {
+            var buttons = new RadioButton[labels.Length];
+            for (int i = 0; i < labels.Length; i++)
+            {
+                int index = i;
+                var button = new RadioButton { Content = labels[i], IsChecked = i == 0 };
+                button.SetResourceReference(StyleProperty, "AppearanceChoice");
+                button.Checked += delegate { select(index); };
+                buttons[i] = button;
+                panel.Children.Add(button);
+            }
+            return buttons;
         }
 
         private void LoadSection()
         {
             ClearHighlight();
+            numberReadouts.Clear();
             fields.Children.Clear();
+            tileNavigationFrame.Visibility = section == Section.Tiles ? Visibility.Visible : Visibility.Collapsed;
             var options = preferences.Appearance;
-            switch (category.SelectedIndex)
+            switch (section)
             {
-                case 0: PresetFields(); break;
-                case 1: TileFields(options); break;
-                case 2: TypographyFields(options); break;
-                case 3: ColorFields(options); break;
-                case 4: LayoutFields(options); break;
-                case 5: MotionFields(options); break;
+                case Section.Tiles: TileFields(options); break;
+                case Section.Text: TypographyFields(options); break;
+                case Section.Colors: ColorFields(options); break;
+                case Section.Layout: LayoutFields(options); break;
+                case Section.Effects: MotionFields(options); break;
+                case Section.Presets: PresetFields(); break;
             }
+        }
+
+        private void OpenPreviewPart(TilePreviewPart part)
+        {
+            if (part == TilePreviewPart.Text)
+            {
+                sectionButtons[(int)Section.Text].IsChecked = true;
+            }
+            else
+            {
+                sectionButtons[(int)Section.Tiles].IsChecked = true;
+                tileButtons[part == TilePreviewPart.Artwork ? (int)TileSection.Artwork :
+                    part == TilePreviewPart.Details ? (int)TileSection.Details : (int)TileSection.Shape].IsChecked = true;
+            }
+            var firstCard = (FrameworkElement)fields.Children[0];
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+            {
+                if (!firstCard.IsVisible) return;
+                double height = Math.Min(firstCard.ActualHeight, scroll.ViewportHeight);
+                firstCard.BringIntoView(new Rect(0, 0, 1, height));
+            }));
+        }
+
+        private void ResizeTile(double width, double height)
+        {
+            var options = preferences.Appearance;
+            var size = options.SnapTileSize(width, height);
+            if (size.Width == options.TileShapeWidth && size.Height == options.Height) return;
+            if (options.Columns == 0) options.Width = size.Width;
+            else options.MaximumWidth = size.Width;
+            options.Height = size.Height;
+            Changed(tileSizeOnly: true);
         }
 
         internal void ShowAppearanceSample(FrameworkElement source, HighlightPart part, double radius)
         {
+            if (preview.IsVisible)
+            {
+                double top = preview.TranslatePoint(new Point(), scroll).Y;
+                bool inView = top >= 0 && top + preview.ActualHeight <= scroll.ViewportHeight;
+                if (preview.ShowHighlight(inView ? highlightedTarget : AppearanceTarget.None)) source = null;
+            }
             if (!ReferenceEquals(sampleBrush.Visual, source)) sampleBrush.Visual = source;
             sample.Visibility = source == null ? Visibility.Hidden : Visibility.Visible;
             if (source == null)
@@ -114,6 +269,8 @@ namespace GameShelf
         {
             if (highlightedRow == null) return;
             highlightedRow = null;
+            highlightedTarget = AppearanceTarget.None;
+            preview.ShowHighlight(AppearanceTarget.None);
             HighlightChanged?.Invoke(AppearanceTarget.None);
         }
 
@@ -353,7 +510,9 @@ namespace GameShelf
         private void ApplyAppearance(AppearancePreset preset, bool keepBuiltInSelection = false)
         {
             preset.ApplyTo(preferences);
-            if (category.SelectedIndex != 0) LoadSection();
+            uiScale.Value = preferences.Scale * 100;
+            preview.Reflect(preferences.Appearance);
+            if (section != Section.Presets) LoadSection();
             else if (!keepBuiltInSelection) builtInPicker.SelectedIndex = 0;
             Changed();
             Commit();
@@ -361,43 +520,107 @@ namespace GameShelf
 
         private void TileFields(AppearanceOptions options)
         {
-            var frame = Card("Tile shape");
-            Choice(frame, "Artwork layout", AppAppearance.LayoutNames, options.Layout, value => options.Layout = value);
-            Number(frame, AppearanceTarget.TileWidth, "Target tile width", 100, 520, 1, options.Width, value => options.Width = value);
-            Number(frame, AppearanceTarget.TileWidth, "Maximum tile width", 100, 720, 1, options.MaximumWidth, value => options.MaximumWidth = value);
-            Number(frame, AppearanceTarget.TileHeight, "Tile height", 64, 480, 1, options.Height, value => options.Height = value);
-            Number(frame, AppearanceTarget.TileGap, "Gap between tiles", 0, 32, 1, options.Gap, value => options.Gap = value);
-            Number(frame, AppearanceTarget.TileCorners, "Tile corner radius", 0, 48, 1, options.TileCorner, value => options.TileCorner = value);
-            Number(frame, AppearanceTarget.TileOutline, "Tile border thickness", 0, 6, .5, options.TileOutline, value => options.TileOutline = value);
-            var art = Card("Artwork");
+            switch (tileSection)
+            {
+                case TileSection.Artwork:
+                    TileArtworkFields(options);
+                    return;
+                case TileSection.Details:
+                    var details = Card("On each tile");
+                    Toggle(details, "Source badge", options.ShowSource, value => options.ShowSource = value);
+                    Toggle(details, "Launch count and playtime", options.ShowStats, value => options.ShowStats = value);
+                    Toggle(details, "Play button", options.ShowPlay, value => options.ShowPlay = value);
+                    Toggle(details, "Edit button", options.ShowEdit, value => options.ShowEdit = value);
+                    return;
+            }
+
+            var frame = Card(null);
+            var width = new StackPanel { Margin = new Thickness(0, 0, 7, 0) };
+            var height = new StackPanel();
+            var dimensions = new UniformGrid { Columns = 2, Children = { width, height } };
+            dimensions.SizeChanged += delegate
+            {
+                dimensions.Columns = dimensions.ActualWidth >= 340 ? 2 : 1;
+                width.Margin = dimensions.Columns == 2 ? new Thickness(0, 0, 7, 0) : new Thickness(0);
+            };
+            frame.Children.Add(dimensions);
+            Number(width, AppearanceTarget.TileWidth, preview.WidthLabel, 100, options.TileShapeWidthLimit, 1,
+                () => preview.EditableWidth, value => ResizeTile(value, options.Height), trackChanges: false).ToolTip = options.Columns == 0
+                    ? "Target width for automatic columns. Tiles can adjust to fill the row." : "Maximum width when using a fixed number of columns.";
+            Number(height, AppearanceTarget.TileHeight, "Height", 64, 480, 1,
+                () => preview.EditableHeight, value => ResizeTile(preview.EditableWidth, value), trackChanges: false).ToolTip =
+                    "Sets the tile proportions with the width. Both dimensions scale together to fit the grid.";
+            Choice(frame, "Artwork layout", AppAppearance.LayoutNames, options.Layout,
+                value => options.Layout = value, AppearanceTarget.Artwork);
+            var fine = new StackPanel();
+            var tune = Advanced("Exact shape values", fine);
+            double[] radii = { 0, 12, 24 };
+            string[] shapes = { "Square", "Soft", "Rounded", "Custom" };
+            var corners = Picker("Corners", shapes, Array.IndexOf(radii, options.TileCorner));
+            corners.SelectedIndex = corners.SelectedIndex < 0 ? 3 : corners.SelectedIndex;
+            bool reflecting = false;
+            Action reflectCorners = () =>
+            {
+                reflecting = true;
+                int value = Array.IndexOf(radii, options.TileCorner);
+                corners.SelectedIndex = value < 0 ? 3 : value;
+                reflecting = false;
+            };
+            numberReadouts.Add(reflectCorners);
+            corners.SelectionChanged += delegate
+            {
+                if (reflecting || corners.SelectedIndex < 0) return;
+                if (corners.SelectedIndex == 3)
+                {
+                    tune.IsExpanded = true;
+                    reflectCorners();
+                    return;
+                }
+                options.TileCorner = radii[corners.SelectedIndex];
+                Changed();
+            };
+            LabelField(frame, "Corners", corners, corners);
+            Track(corners, AppearanceTarget.TileCorners);
+            frame.Children.Add(tune);
+            Number(fine, AppearanceTarget.TileGap, "Gap between tiles", 0, 32, 1, () => options.Gap, value => options.Gap = value);
+            Number(fine, AppearanceTarget.TileCorners, "Corner radius", 0, 48, 1, () => options.TileCorner, value => options.TileCorner = value);
+            Number(fine, AppearanceTarget.TileOutline, "Border thickness", 0, 6, .5, () => options.TileOutline, value => options.TileOutline = value);
+            if (options.Columns == 0)
+                Number(fine, AppearanceTarget.TileWidth, "Width limit", 100, 720, 1, () => options.MaximumWidth, value => options.MaximumWidth = value);
+            else
+                Number(fine, AppearanceTarget.TileWidth, "Width for automatic columns", 100, 520, 1, () => options.Width, value => options.Width = value);
+        }
+
+        private void TileArtworkFields(AppearanceOptions options)
+        {
+            var art = Card(null);
             var crops = new[] { Stretch.UniformToFill, Stretch.Uniform, Stretch.Fill };
-            Choice(art, "Artwork fit", new[] { "Crop to fill", "Show full image", "Stretch to fit" },
-                Array.IndexOf(crops, options.Crop), value => options.Crop = crops[value]);
-            Number(art, AppearanceTarget.Artwork, "Artwork opacity", 0, 1, .01, options.ArtworkOpacity, value => options.ArtworkOpacity = value, Percentage);
-            Number(art, AppearanceTarget.ArtworkCorners, "Inset artwork corner radius", 0, 40, 1, options.ArtworkCorner,
-                value => options.ArtworkCorner = value).ToolTip = "Applies to layouts with inset artwork.";
-            Number(art, AppearanceTarget.SideArtwork, "Maximum side artwork width", 42, 175, 1, options.SideArtworkWidth,
-                value => options.SideArtworkWidth = value).ToolTip = "Applies to Artwork beside and Detail rail.";
-            Number(art, AppearanceTarget.Caption, "Full-cover caption shade", 0, 1, .01, options.CoverShade,
-                value => options.CoverShade = value, Percentage).ToolTip = "Applies to the Full cover layout.";
-            var details = Card("Tile details");
-            Toggle(details, "Show source badges", options.ShowSource, value => options.ShowSource = value);
-            Toggle(details, "Show launch count and playtime", options.ShowStats, value => options.ShowStats = value);
-            Toggle(details, "Show play indicator", options.ShowPlay, value => options.ShowPlay = value);
-            Toggle(details, "Show edit button", options.ShowEdit, value => options.ShowEdit = value);
+            Choice(art, "Fit", new[] { "Crop to fill", "Show full image", "Stretch to fit" },
+                Array.IndexOf(crops, options.Crop), value => options.Crop = crops[value], AppearanceTarget.Artwork);
+            Number(art, AppearanceTarget.Artwork, "Opacity", 0, 1, .01, () => options.ArtworkOpacity, value => options.ArtworkOpacity = value, Percentage);
+            if (options.Layout == 0)
+                Number(art, AppearanceTarget.Caption, "Shade behind text", 0, 1, .01, () => options.CoverShade,
+                    value => options.CoverShade = value, Percentage);
+            else
+                Number(art, AppearanceTarget.ArtworkCorners, "Artwork corner radius", 0, 40, 1,
+                    () => options.ArtworkCorner, value => options.ArtworkCorner = value);
+            if (options.Layout == 2 || options.Layout == 5)
+                Number(art, AppearanceTarget.SideArtwork, "Artwork width limit", 42, 175, 1,
+                    () => options.SideArtworkWidth, value => options.SideArtworkWidth = value);
         }
 
         private void TypographyFields(AppearanceOptions options)
         {
-            var fonts = Card("Fonts");
-            Font(fonts, "Interface font", options.BodyFont, value => options.BodyFont = value);
-            Font(fonts, "Heading font", options.HeadingFont, value => options.HeadingFont = value);
-            Font(fonts, "Tile font", options.TileFont, value => options.TileFont = value);
-            var sizes = Card("Text size");
-            Number(sizes, AppearanceTarget.InterfaceText, "Interface text", 10, 22, 1, options.BodySize, value => options.BodySize = value);
-            Number(sizes, AppearanceTarget.Headings, "Headings", 16, 40, 1, options.HeadingSize, value => options.HeadingSize = value);
-            Number(sizes, AppearanceTarget.TileTitles, "Tile titles", 10, 32, 1, options.TileTitleSize, value => options.TileTitleSize = value);
-            Number(sizes, AppearanceTarget.TileDetails, "Tile details", 8, 22, 1, options.TileDetailSize, value => options.TileDetailSize = value);
+            var gameText = Card("Game tiles");
+            Font(gameText, "Tile font", options.TileFont, value => options.TileFont = value);
+            Number(gameText, AppearanceTarget.TileTitles, "Title size", 10, 32, 1, () => options.TileTitleSize, value => options.TileTitleSize = value);
+            Number(gameText, AppearanceTarget.TileDetails, "Playtime and launch count size", 8, 22, 1, () => options.TileDetailSize, value => options.TileDetailSize = value);
+            var interfaceText = Card("Interface");
+            Font(interfaceText, "Interface font", options.BodyFont, value => options.BodyFont = value);
+            Number(interfaceText, AppearanceTarget.InterfaceText, "Text size", 10, 22, 1, () => options.BodySize, value => options.BodySize = value);
+            var headings = Card("Headings");
+            Font(headings, "Heading font", options.HeadingFont, value => options.HeadingFont = value);
+            Number(headings, AppearanceTarget.Headings, "Text size", 16, 40, 1, () => options.HeadingSize, value => options.HeadingSize = value);
         }
 
         private void Font(StackPanel panel, string label, string current, Action<string> set)
@@ -445,13 +668,12 @@ namespace GameShelf
             var hexRow = new DockPanel();
             hexRow.Children.Add(colorSample);
             hexRow.Children.Add(hex);
-            var tools = new StackPanel { Width = 134, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var tools = new StackPanel { Width = 220, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             panel.Children.Add(new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Children = { wheel, tools } });
             bool reflecting = false;
-            Slider brightness = Number(tools, AppearanceTarget.Accent, "Brightness", 0, 1, .01, 1,
+            var brightnessRow = Number(tools, AppearanceTarget.Accent, "Brightness", 0, 1, .01, () => wheel.Brightness,
                 value => { if (!reflecting) wheel.Brightness = value; }, Percentage, false,
                 () => paletteHighlights[Math.Max(0, target.SelectedIndex)]);
-            var brightnessRow = (FrameworkElement)brightness.Parent;
             brightnessRow.MouseEnter += delegate {
                 colorHighlight.Show(new[] { new HighlightBox(new Rect(1, 1, 26, 26), HighlightPart.Frame,
                     options.ControlCorner, Rect.Empty) }, options.Motion > 0);
@@ -464,7 +686,7 @@ namespace GameShelf
             {
                 reflecting = true;
                 wheel.SelectColor(AppAppearance.ReadColor(target.SelectedIndex == 0 ? preferences.Accent : options.Colors[target.SelectedIndex - 1]));
-                brightness.Value = wheel.Brightness;
+                RefreshNumbers();
                 hex.Text = AppAppearance.Hex(wheel.Color);
                 swatch.Background = new SolidColorBrush(wheel.Color);
                 reflecting = false;
@@ -473,7 +695,6 @@ namespace GameShelf
             {
                 if (reflecting) return;
                 reflecting = true;
-                brightness.Value = wheel.Brightness;
                 if (!hex.IsKeyboardFocused) hex.Text = AppAppearance.Hex(color);
                 swatch.Background = new SolidColorBrush(color);
                 if (target.SelectedIndex == 0) preferences.Accent = AppAppearance.Hex(color);
@@ -492,10 +713,10 @@ namespace GameShelf
 
             var backdrop = Card("Background");
             Toggle(backdrop, "Use a gradient", options.Gradient, value => options.Gradient = value);
-            Number(backdrop, AppearanceTarget.Background, "Gradient angle", 0, 360, 1, options.GradientAngle, value => options.GradientAngle = value);
+            Number(backdrop, AppearanceTarget.Background, "Gradient angle", 0, 360, 1, () => options.GradientAngle, value => options.GradientAngle = value);
             Choice(backdrop, "Background texture", new[] { "None", "Grid", "Dots", "Fine grid" },
                 options.Texture, value => options.Texture = value);
-            Number(backdrop, AppearanceTarget.Background, "Texture opacity", 0, 1, .01, options.TextureOpacity, value => options.TextureOpacity = value, Percentage);
+            Number(backdrop, AppearanceTarget.Background, "Texture opacity", 0, 1, .01, () => options.TextureOpacity, value => options.TextureOpacity = value, Percentage);
 
             var wallpaper = Card("Background image");
             var file = new TextBlock { Text = FileLabel(options.BackgroundImage), TextWrapping = TextWrapping.Wrap };
@@ -533,7 +754,7 @@ namespace GameShelf
             var fits = new[] { Stretch.UniformToFill, Stretch.Uniform, Stretch.Fill };
             Choice(wallpaper, "Background image fit", new[] { "Crop to fill", "Show full image", "Stretch to fit" },
                 Array.IndexOf(fits, options.BackgroundImageFit), value => options.BackgroundImageFit = fits[value]);
-            Number(wallpaper, AppearanceTarget.Background, "Background image opacity", 0, 1, .01, options.BackgroundImageOpacity,
+            Number(wallpaper, AppearanceTarget.Background, "Background image opacity", 0, 1, .01, () => options.BackgroundImageOpacity,
                 value => options.BackgroundImageOpacity = value, Percentage);
         }
 
@@ -542,45 +763,56 @@ namespace GameShelf
         private void LayoutFields(AppearanceOptions options)
         {
             var layout = Card("Library");
-            Number(layout, AppearanceTarget.Scale, "Interface scale", .75, 1.5, .05, preferences.Scale, value => preferences.Scale = value, Percentage);
             Choice(layout, "Grid columns", new[] { "Automatic", "1", "2", "3", "4", "5", "6", "7", "8" },
-                options.Columns, value => options.Columns = value);
-            Number(layout, AppearanceTarget.SearchWidth, "Search box width", 100, 360, 1, options.SearchWidth, value => options.SearchWidth = value);
-            Number(layout, AppearanceTarget.ControlCorners, "Control corner radius", 0, 24, 1, options.ControlCorner, value => options.ControlCorner = value);
+                options.Columns, value => options.Columns = value, AppearanceTarget.TileWidth);
             Toggle(layout, "Show total playtime in header", options.ShowPlaytime, value => options.ShowPlaytime = value);
+
+            var details = new StackPanel();
+            layout.Children.Add(Advanced("Control sizes", details));
+            Number(details, AppearanceTarget.SearchWidth, "Search box width", 100, 360, 1, () => options.SearchWidth, value => options.SearchWidth = value);
+            Number(details, AppearanceTarget.ControlCorners, "Control corner radius", 0, 24, 1, () => options.ControlCorner, value => options.ControlCorner = value);
+
             var pins = Card("Pinned apps");
-            Choice(pins, "Pinned sidebar position", new[] { "Left", "Right", "Hidden" }, options.Sidebar, value => options.Sidebar = value);
-            Number(pins, AppearanceTarget.SidebarWidth, "Sidebar width", 90, 320, 1, options.SidebarWidth, value => options.SidebarWidth = value);
-            Number(pins, AppearanceTarget.PinHeight, "Pinned tile height", 32, 118, 1, options.PinHeight, value => options.PinHeight = value);
-            Number(pins, AppearanceTarget.PinArtwork, "Pinned artwork opacity", 0, 1, .01, options.PinArtwork, value => options.PinArtwork = value, Percentage);
+            Choice(pins, "Sidebar position", new[] { "Left", "Right", "Hidden" }, options.Sidebar, value => options.Sidebar = value,
+                AppearanceTarget.SidebarWidth);
+            var pinSizes = new StackPanel();
+            pins.Children.Add(Advanced("Pinned tile sizes", pinSizes));
+            Number(pinSizes, AppearanceTarget.SidebarWidth, "Sidebar width", 90, 320, 1, () => options.SidebarWidth, value => options.SidebarWidth = value);
+            Number(pinSizes, AppearanceTarget.PinHeight, "Pinned tile height", 32, 118, 1, () => options.PinHeight, value => options.PinHeight = value);
+            Number(pinSizes, AppearanceTarget.PinArtwork, "Pinned artwork opacity", 0, 1, .01, () => options.PinArtwork,
+                value => options.PinArtwork = value, Percentage);
         }
 
         private void MotionFields(AppearanceOptions options)
         {
-            var hover = Card("Tile hover");
-            Number(hover, AppearanceTarget.HoverShift, "Panel shift", 0, 10, .5, options.HoverShift, value => options.HoverShift = value);
-            Number(hover, AppearanceTarget.HoverGlow, "Glow intensity", 0, 1, .01, options.HoverGlow, value => options.HoverGlow = value, Percentage);
-            Number(hover, AppearanceTarget.HoverGlow, "Glow softness", 0, 26, 1, options.GlowBlur, value => options.GlowBlur = value);
-            Toggle(hover, "Light sweep across artwork", options.Sweep, value => options.Sweep = value);
             var launch = Card("On launch");
-            Choice(launch, "Tile launch animation", new[] { "Accent ripple", "Accent pulse", "Light streak", "Off" },
+            Choice(launch, "Launch animation", new[] { "Accent ripple", "Accent pulse", "Light streak", "Off" },
                 (int)options.LaunchCue, value => options.LaunchCue = (LaunchAnimation)value);
-            var sample = new TileLaunchCue();
-            var preview = ActionButton("Preview animation", () => sample.Play(options, options.ControlCorner));
-            AutomationProperties.SetName(preview, "Preview animation");
-            preview.MinWidth = 156;
-            preview.MinHeight = 40;
-            preview.Padding = new Thickness(0);
-            preview.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            preview.VerticalContentAlignment = VerticalAlignment.Stretch;
-            preview.Content = new Grid { Children = {
-                new TextBlock { Text = "Preview animation", HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center }, sample
-            } };
-            launch.Children.Add(preview);
+            launch.Children.Add(ActionButton("Preview animation", () =>
+            {
+                preview.BringIntoView();
+                preview.PreviewLaunch();
+            }));
+
+            var hover = Card("On hover");
+            Toggle(hover, "Light sweep across artwork", options.Sweep, value => options.Sweep = value);
+            var hoverDetails = new StackPanel();
+            hover.Children.Add(Advanced("Fine-tune hover effects", hoverDetails));
+            Number(hoverDetails, AppearanceTarget.HoverShift, "Panel shift", 0, 10, .5, () => options.HoverShift, value => options.HoverShift = value);
+            Number(hoverDetails, AppearanceTarget.HoverGlow, "Glow intensity", 0, 1, .01, () => options.HoverGlow,
+                value => options.HoverGlow = value, Percentage);
+            Number(hoverDetails, AppearanceTarget.HoverGlow, "Glow softness", 0, 26, 1, () => options.GlowBlur, value => options.GlowBlur = value);
+
             var transitions = Card("Transitions");
-            Number(transitions, AppearanceTarget.Transitions, "Animation duration", 0, 2, .05, options.Motion, value => options.Motion = value,
+            Number(transitions, AppearanceTarget.Transitions, "Animation duration", 0, 2, .05, () => options.Motion, value => options.Motion = value,
                 value => value == 0 ? "Off" : Percentage(value));
+        }
+
+        private static Expander Advanced(string header, FrameworkElement content)
+        {
+            var control = new Expander { Header = header, Content = content, Margin = new Thickness(0, 8, 0, 1) };
+            control.SetResourceReference(Control.ForegroundProperty, "AppText");
+            return control;
         }
 
         private static string Percentage(double value) => value.ToString("P0", CultureInfo.CurrentCulture);
@@ -592,10 +824,12 @@ namespace GameShelf
             return picker;
         }
 
-        private void Choice(StackPanel panel, string label, string[] choices, int selected, Action<int> set)
+        private void Choice(StackPanel panel, string label, string[] choices, int selected, Action<int> set,
+            AppearanceTarget target = AppearanceTarget.None)
         {
             var picker = Picker(label, choices, selected);
             LabelField(panel, label, picker, picker);
+            if (target != AppearanceTarget.None) Track(picker, target);
             picker.SelectionChanged += delegate
             {
                 if (picker.SelectedIndex < 0) return;
@@ -614,59 +848,105 @@ namespace GameShelf
             toggle.Unchecked += change;
         }
 
-        private Slider Number(StackPanel panel, AppearanceTarget target, string label, double min, double max, double tick,
-            double value, Action<double> set, Func<double, string> format = null, bool trackChanges = true,
+        private FrameworkElement Number(StackPanel panel, AppearanceTarget target, string label, double min, double max,
+            double tick, Func<double> get, Action<double> set, Func<double, string> format = null, bool trackChanges = true,
             Func<AppearanceTarget> targetProvider = null)
         {
-            var slider = new Slider { Minimum = min, Maximum = max, Value = value,
-                TickFrequency = tick, SmallChange = tick, LargeChange = tick * 10, IsSnapToTickEnabled = true };
-            slider.SetResourceReference(StyleProperty, "SettingSlider");
-            AutomationProperties.SetName(slider, label);
-            var readout = new TextBox { Width = 66, Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(4, 1, 4, 1),
-                TextAlignment = TextAlignment.Right };
-            readout.SetResourceReference(Control.ForegroundProperty, "AppAccentText");
-            readout.SetResourceReference(Control.BackgroundProperty, "AppControl");
-            readout.SetResourceReference(Control.BorderBrushProperty, "AppEdge");
-            readout.SetResourceReference(TextBox.CaretBrushProperty, "AppText");
-            AutomationProperties.SetName(readout, label + " value");
-            SetDock(readout, Dock.Right);
-            var header = new DockPanel { Margin = new Thickness(0, 5, 0, 0) };
-            header.Children.Add(readout);
-            header.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap });
-            var row = new StackPanel { Background = Brushes.Transparent, Children = { header, slider } };
-            panel.Children.Add(row);
-            row.MouseEnter += delegate
-            {
-                highlightedRow = row;
-                HighlightChanged?.Invoke(targetProvider == null ? target : targetProvider());
-            };
-            row.MouseLeave += delegate { if (ReferenceEquals(highlightedRow, row)) ClearHighlight(); };
             bool percentage = format != null;
-            if (format == null) format = number => number.ToString("0.##", CultureInfo.CurrentCulture);
-            readout.Text = format(value);
-            Action applyNumber = delegate
+            if (format == null) format = value => value.ToString("0.##", CultureInfo.CurrentCulture);
+            var readout = new TextBox { Width = 56, MaxLength = 12, Height = 28, Margin = new Thickness(3, 0, 3, 0) };
+            readout.SetResourceReference(StyleProperty, "AppearanceNumberBox");
+            AutomationProperties.SetName(readout, label + " value");
+            var less = StepButton("−", "Decrease " + label);
+            var more = StepButton("+", "Increase " + label);
+            var controls = new StackPanel { Orientation = Orientation.Horizontal, Children = { less, readout, more } };
+            var caption = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+            SetDock(controls, Dock.Right);
+            var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0), Background = Brushes.Transparent,
+                Children = { controls, caption } };
+            panel.Children.Add(row);
+            Track(row, target, targetProvider);
+            Action refresh = delegate
             {
-                if (TryReadSliderValue(readout.Text, percentage, min, max, tick, out double typed))
-                    slider.Value = typed;
-                readout.Text = format(slider.Value);
+                double current = get();
+                readout.Text = format(current);
+                less.IsEnabled = current > min + .0001;
+                more.IsEnabled = current < max - .0001;
             };
+            numberReadouts.Add(refresh);
+            refresh();
+
+            void Change(double input)
+            {
+                double value = Snap(input, min, max, tick);
+                if (Math.Abs(value - get()) > .0001)
+                {
+                    set(value);
+                    if (trackChanges) Changed();
+                }
+                refresh();
+            }
+
+            void CommitText()
+            {
+                if (TryReadNumber(readout.Text, percentage, out double value)) Change(value);
+                else refresh();
+            }
+
+            less.Click += delegate { Change(get() - tick); };
+            more.Click += delegate { Change(get() + tick); };
             readout.GotKeyboardFocus += delegate { readout.SelectAll(); };
-            readout.LostKeyboardFocus += delegate { applyNumber(); };
+            readout.LostKeyboardFocus += delegate { CommitText(); };
             readout.PreviewKeyDown += (sender, e) =>
             {
-                if (e.Key == Key.Enter) { applyNumber(); readout.SelectAll(); e.Handled = true; }
-                else if (e.Key == Key.Escape) { readout.Text = format(slider.Value); slider.Focus(); e.Handled = true; }
+                if (e.Key == Key.Enter) { CommitText(); readout.SelectAll(); e.Handled = true; }
+                else if (e.Key == Key.Escape) { refresh(); readout.SelectAll(); e.Handled = true; }
+                else if (e.Key == Key.Up || e.Key == Key.Down)
+                {
+                    double increment = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? tick * 10 : tick;
+                    Change(get() + (e.Key == Key.Up ? increment : -increment));
+                    readout.SelectAll();
+                    e.Handled = true;
+                }
             };
-            slider.ValueChanged += delegate
-            {
-                readout.Text = format(slider.Value);
-                set(slider.Value);
-                if (trackChanges) Changed();
-            };
-            return slider;
+            return row;
         }
 
-        private static bool TryReadSliderValue(string text, bool percentage, double min, double max, double tick, out double value)
+        private static Button StepButton(string glyph, string name)
+        {
+            var button = new Button { Content = glyph, Height = 28, Width = 28, Padding = new Thickness(1), ToolTip = name };
+            button.SetResourceReference(StyleProperty, "ActionButton");
+            AutomationProperties.SetName(button, name);
+            return button;
+        }
+
+        private void Track(FrameworkElement row, AppearanceTarget target, Func<AppearanceTarget> targetProvider = null)
+        {
+            void Show()
+            {
+                highlightedRow = row;
+                highlightedTarget = targetProvider == null ? target : targetProvider();
+                preview.ShowHighlight(highlightedTarget);
+                HighlightChanged?.Invoke(highlightedTarget);
+            }
+            row.MouseEnter += delegate { Show(); };
+            row.MouseLeave += delegate { if (ReferenceEquals(highlightedRow, row) && !row.IsKeyboardFocusWithin) ClearHighlight(); };
+            row.GotKeyboardFocus += delegate { Show(); };
+            row.LostKeyboardFocus += delegate { if (ReferenceEquals(highlightedRow, row) && !row.IsMouseOver) ClearHighlight(); };
+        }
+
+        private void RefreshNumbers()
+        {
+            foreach (var refresh in numberReadouts) refresh();
+        }
+
+        private static double Snap(double value, double min, double max, double tick)
+        {
+            double clamped = Math.Max(min, Math.Min(max, value));
+            return Math.Max(min, Math.Min(max, min + Math.Round((clamped - min) / tick, MidpointRounding.AwayFromZero) * tick));
+        }
+
+        private static bool TryReadNumber(string text, bool percentage, out double value)
         {
             text = text.Trim();
             if (percentage)
@@ -679,10 +959,9 @@ namespace GameShelf
                 !double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)) ||
                 double.IsNaN(value) || double.IsInfinity(value)) return false;
             if (percentage) value /= 100;
-            value = Math.Max(min, Math.Min(max, value));
-            value = Math.Max(min, Math.Min(max, min + Math.Round((value - min) / tick, MidpointRounding.AwayFromZero) * tick));
             return true;
         }
+
         private static void LabelField(StackPanel panel, string label, Control control, UIElement field)
         {
             var caption = new Label { Content = label, Target = control, Padding = new Thickness(0, 6, 0, 4) };
@@ -691,9 +970,12 @@ namespace GameShelf
             panel.Children.Add(field);
         }
 
-        private void Changed()
+        private void Changed(bool tileSizeOnly = false)
         {
-            dirty = true;
+            preview.Reflect(preferences.Appearance);
+            RefreshNumbers();
+            if (tileSizeOnly) tileSizeDirty = true;
+            else dirty = true;
             delay.Stop();
             delay.Start();
         }
@@ -701,9 +983,11 @@ namespace GameShelf
         internal void Commit()
         {
             delay.Stop();
-            if (!dirty) return;
-            dirty = false;
-            apply();
+            if (!dirty && !tileSizeDirty) return;
+            bool applyAppearance = dirty;
+            dirty = tileSizeDirty = false;
+            if (applyAppearance) apply();
+            else resizeTiles();
             save();
         }
     }

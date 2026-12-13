@@ -154,7 +154,7 @@ namespace GameShelf
 
         private static Grid PinFace(Button pin) => (pin.Content as Grid)?.Children.OfType<Grid>().FirstOrDefault();
 
-        private static FrameworkElement PinArtwork(Button pin) => PinFace(pin)?.Children.OfType<Image>().FirstOrDefault();
+        private static FrameworkElement PinArtwork(Button pin) => PinFace(pin)?.Children.OfType<ArtworkBorder>().FirstOrDefault();
 
         private static FrameworkElement PinLabel(Button pin) =>
             PinFace(pin)?.Children.OfType<DockPanel>().FirstOrDefault()?.Children.OfType<TextBlock>().FirstOrDefault();

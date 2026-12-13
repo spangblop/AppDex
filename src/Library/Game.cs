@@ -29,6 +29,7 @@ namespace GameShelf
         public GameSettings Settings { get; private set; }
         public ImageSource DefaultArtwork => defaultArtwork ?? (defaultArtwork = LoadDefaultArtwork());
         public ImageSource Artwork => artwork ?? (preloadArtwork ? null : artwork = loadPicture?.Invoke() ?? DefaultArtwork);
+        public ArtworkPlacement? ArtworkPlacement => Settings.ArtworkPlacement;
         internal bool HasArtwork => artwork != null;
         public long Launches { get; private set; }
         public long PlayTicks { get; private set; }
@@ -183,6 +184,7 @@ namespace GameShelf
             Changed("EditName");
             Changed("Target");
             Changed("Artwork");
+            Changed(nameof(ArtworkPlacement));
         }
 
         public static Game[] Library()

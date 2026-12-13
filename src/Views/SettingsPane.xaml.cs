@@ -13,6 +13,7 @@ namespace GameShelf
         internal event Action Closed;
         internal event Action<AppearanceTarget> HighlightChanged;
         internal event Action LibrarySyncChanged;
+        internal event Action ResponsiveScalingChanged;
         internal event Action UiSoundsChanged;
         internal event Action HoverArtworkChanged;
         internal event Action CornerArtworkRequested;
@@ -21,7 +22,7 @@ namespace GameShelf
         internal Func<int, int, string> RegisterQuickShortcut;
         internal event Action ShortcutManagerRequested;
 
-        internal SettingsPane(LibraryPreferences preferences, Action save, Action apply, string dataDirectory)
+        internal SettingsPane(LibraryPreferences preferences, Action save, Action apply, Action resizeTiles, string dataDirectory)
         {
             this.preferences = preferences;
             this.save = save;
@@ -35,6 +36,7 @@ namespace GameShelf
             QuickModifiers.SelectedIndex = Math.Max(0, Array.IndexOf(LaunchHotkeys.ModifierValues,
                 preferences.QuickLaunchModifiers ?? LaunchHotkeys.DefaultModifiers));
             OnClosePicker.SelectedIndex = preferences.QuitOnWindowClose ? 1 : 0;
+            ResponsiveScalingToggle.IsChecked = !preferences.DisableResponsiveScaling;
             ConfirmQuitToggle.IsChecked = !preferences.SkipQuitConfirmation;
             ReducedTrayMemoryToggle.IsChecked = preferences.ReducedTrayMemory;
             UpdateTrayMemoryNotice();
@@ -48,7 +50,7 @@ namespace GameShelf
                 EasterEggToggle.IsChecked = preferences.EasterEgg == EasterEggState.Armed;
             }
             if (AppBuild.IsPreview) LibrarySyncCard.Visibility = TrayMemorySettings.Visibility = Visibility.Collapsed;
-            editor = new AppearanceEditor(preferences, apply, save, dataDirectory);
+            editor = new AppearanceEditor(preferences, apply, resizeTiles, save, dataDirectory);
             editor.HighlightChanged += target => HighlightChanged?.Invoke(target);
             AppearanceHost.Content = editor;
             refreshing = false;
@@ -56,6 +58,14 @@ namespace GameShelf
         }
 
         internal void CommitAppearance() { editor.Commit(); }
+
+        internal UIElement SelectAppearanceTab()
+        {
+            SettingsTabs.SelectedItem = AppearanceTab;
+            return AppearanceTab;
+        }
+
+        internal UIElement WindowScalingControl => ResponsiveScalingToggle;
 
         internal void FocusQuickShortcut()
         {
@@ -108,6 +118,14 @@ namespace GameShelf
             AfterLaunchWarning.Visibility = preferences.QuitAfterLaunch ? Visibility.Visible : Visibility.Collapsed;
             OnCloseWarning.Visibility = preferences.QuitOnWindowClose ? Visibility.Visible : Visibility.Collapsed;
             ConfirmQuitToggle.Visibility = OnCloseWarning.Visibility;
+        }
+
+        private void ChangeResponsiveScaling(object sender, RoutedEventArgs e)
+        {
+            if (refreshing) return;
+            preferences.DisableResponsiveScaling = ResponsiveScalingToggle.IsChecked != true;
+            ResponsiveScalingChanged?.Invoke();
+            save();
         }
 
         private void ChangeEasterEgg(object sender, RoutedEventArgs e)

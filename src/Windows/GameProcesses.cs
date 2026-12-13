@@ -47,6 +47,37 @@ namespace GameShelf
             return QueryFullProcessImageName(handle, 0, buffer, ref length) ? buffer.ToString() : null;
         }
 
+        internal static string NormalizeTrackingPath(string value)
+        {
+            var path = Environment.ExpandEnvironmentVariables((value ?? "").Trim().Trim('"'));
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            if (!Path.IsPathRooted(path) || !string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Choose a Windows executable (.exe) to track.");
+            return Path.GetFullPath(path);
+        }
+
+        internal static IEnumerable<string> TrackingPaths(Game game)
+        {
+            if (game.Settings.TrackingExecutable != null) yield return game.Settings.TrackingExecutable;
+            else
+            {
+                if (!string.IsNullOrWhiteSpace(game.Settings.Executable)) yield return game.Settings.Executable;
+                foreach (var profile in game.Settings.LaunchProfiles)
+                    if (!string.IsNullOrWhiteSpace(profile.Executable)) yield return profile.Executable;
+            }
+        }
+
+        internal static bool MatchesTrackingOverride(Game game, RunningGame process) =>
+            game.Settings.TrackingExecutable == null ||
+            string.Equals(game.Settings.TrackingExecutable, process.Executable, StringComparison.OrdinalIgnoreCase);
+
+        internal static bool IsRunning(string executable, int session)
+        {
+            const string trackingProbe = "tracking-probe";
+            var paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { executable, trackingProbe } };
+            return Read(session, paths).Any(process => process.GameId == trackingProbe);
+        }
+
         internal static string Identify(string name, string family, string path)
         {
             switch (name.ToLowerInvariant())
@@ -121,12 +152,12 @@ namespace GameShelf
 
         internal static IntPtr FindRunningWindow(Game game, int session)
         {
-            var paths = new[] { game.Settings.Executable }.Concat(game.Settings.LaunchProfiles.Select(profile => profile.Executable))
-                .Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase)
+            var paths = TrackingPaths(game).Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(path => path, path => game.Id, StringComparer.OrdinalIgnoreCase);
-            var known = Read(session, paths).Where(item => item.GameId == game.Id)
+            var known = Read(session, paths).Where(item => item.GameId == game.Id && MatchesTrackingOverride(game, item))
                 .ToLookup(item => item.ProcessId, item => item.StartedUtcTicks);
-            string directory = game.SteamId == 0 ? null : SteamLibrary.FindInstalled(game.SteamId)?.Directory;
+            string directory = game.Settings.TrackingExecutable != null || game.SteamId == 0 ? null :
+                SteamLibrary.FindInstalled(game.SteamId)?.Directory;
             return FindMatchingWindow(session, known, directory);
         }
 

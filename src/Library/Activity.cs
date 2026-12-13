@@ -52,15 +52,17 @@ namespace GameShelf
         internal long ObserveLibrary(IEnumerable<Game> games, int session, out bool changed)
         {
             var library = games.ToArray();
-            var ids = new HashSet<string>(library.Select(game => game.Id));
-            var custom = library.SelectMany(game => new[] { game.Settings.Executable }.Concat(
-                    game.Settings.LaunchProfiles.Select(profile => profile.Executable))
-                .Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => new { Path = path, game.Id }))
-                .GroupBy(entry => entry.Path, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(group => group.Key, group => group.First().Id, StringComparer.OrdinalIgnoreCase);
-            var sample = GameProcesses.Read(session, custom).Where(game => ids.Contains(game.GameId))
-                .Concat(SteamLibrary.Running(library, session)).ToArray();
             var byId = library.ToDictionary(game => game.Id);
+            var custom = library.SelectMany(game => GameProcesses.TrackingPaths(game)
+                .Select(path => new { Path = path, Game = game }))
+                .GroupBy(entry => entry.Path, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.OrderByDescending(entry => entry.Game.Settings.TrackingExecutable != null)
+                    .First().Game.Id, StringComparer.OrdinalIgnoreCase);
+            var sample = GameProcesses.Read(session, custom).Where(process => byId.TryGetValue(process.GameId, out var game) &&
+                    GameProcesses.MatchesTrackingOverride(game, process) &&
+                    (string.IsNullOrEmpty(process.Executable) || !custom.TryGetValue(process.Executable, out var owner) ||
+                        owner == process.GameId || byId[owner].Settings.TrackingExecutable == null))
+                .Concat(SteamLibrary.Running(library.Where(game => game.Settings.TrackingExecutable == null), session)).ToArray();
             foreach (var running in sample)
             {
                 var game = byId[running.GameId];

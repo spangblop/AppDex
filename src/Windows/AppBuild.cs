@@ -17,7 +17,7 @@ namespace GameShelf
         internal const string UpdateVariantSuffix = "";
 #endif
 
-        internal const string VersionNumber = "1.0.0";
+        internal const string VersionNumber = "1.1.0";
         internal const string VersionLabel = VersionNumber + UpdateVariantSuffix;
 
         internal static bool IsPreview => Name == "AppDex Preview";

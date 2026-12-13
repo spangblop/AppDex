@@ -79,13 +79,11 @@
           <Grid IsHitTestVisible="False">
             <Border Background="{DynamicResource AppControl}" CornerRadius="{DynamicResource AppControlCorner}"/>
             <Border Background="{DynamicResource AppAccent}" CornerRadius="{DynamicResource AppControlCorner}" Opacity=".11"/>
-            <Border x:Name="CoverImage" CornerRadius="{DynamicResource AppControlCorner}"/>
+            <local:ArtworkBorder x:Name="CoverImage" CornerRadius="{DynamicResource AppControlCorner}" Placement="{Binding ArtworkPlacement}"/>
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="Tag" Value="Show artwork">
-              <Setter TargetName="CoverImage" Property="Background">
-                <Setter.Value><ImageBrush ImageSource="{Binding Artwork}" Stretch="UniformToFill"/></Setter.Value>
-              </Setter>
+              <Setter TargetName="CoverImage" Property="Artwork" Value="{Binding Artwork}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

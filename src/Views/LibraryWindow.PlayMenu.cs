@@ -7,7 +7,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace GameShelf
@@ -22,61 +21,6 @@ namespace GameShelf
         private Button tilePlayMenuAnchor;
         private double tilePlayMenuOffset;
         private int tilePlayMenuTransition;
-
-        private void ShowVersionOneIntro()
-        {
-            if (preferences.SawVersionOneIntro || !IsVisible || panelOpen ||
-                IsMenuOpen || tilePlayMenuAnchor != null || QuitLayer.IsVisible) return;
-
-            var instances = IntroFeature("You can now add several instances per game for mods.",
-                "InstancePreview.png", "Play menu highlighting Add new instance",
-                "Hover over the Play button and choose Add new instance.", 156);
-            var customization = IntroFeature("Customize Quick Launch",
-                "QuickLaunchPreview.png", "Quick Launch with its Customize button highlighted",
-                "Choose a list or tiles, pick which games appear, and adjust the look.", 145);
-            var customize = SmallButton("Open Quick Launch settings");
-            customize.HorizontalAlignment = HorizontalAlignment.Left;
-            customize.Margin = new Thickness(0, 9, 0, 0);
-            customize.Click += delegate { OpenQuickLaunchCustomization(); };
-            ((StackPanel)customization.Child).Children.Add(customize);
-
-            var done = SmallButton("Got it");
-            done.HorizontalAlignment = HorizontalAlignment.Right;
-            done.Margin = new Thickness(0, 12, 0, 0);
-            done.Click += delegate { ClosePanel(); };
-            DockPanel.SetDock(done, Dock.Bottom);
-            var content = new DockPanel { Children = { done, ToolsScroll(new StackPanel { Children = { instances, customization } }) } };
-            ShowPanel("New", content, done);
-            RevealIntroCard(instances, 5, 260);
-            RevealIntroCard(customization, 9, 365);
-            preferences.SawVersionOneIntro = true;
-            QueuePreferences();
-        }
-
-        private Border IntroFeature(string title, string imageFile, string imageDescription, string description, double imageHeight)
-        {
-            var heading = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, FontSize = 16, FontWeight = FontWeights.SemiBold };
-            var preview = new Image {
-                Source = new BitmapImage(new Uri("pack://application:,,,/AppDex;component/Assets/" + imageFile)),
-                Stretch = Stretch.Uniform, MaxHeight = imageHeight, Margin = new Thickness(0, 9, 0, 8)
-            };
-            System.Windows.Automation.AutomationProperties.SetName(preview, imageDescription);
-            var detail = new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap };
-            detail.SetResourceReference(ForegroundProperty, "AppMuted");
-            return new Border {
-                Style = (Style)FindResource("SettingsCard"),
-                Child = new StackPanel { Children = { heading, preview, detail } }
-            };
-        }
-
-        private void RevealIntroCard(Border card, double offset, int milliseconds)
-        {
-            if (preferences.Appearance.Motion <= 0) return;
-            var slide = new TranslateTransform();
-            card.RenderTransform = slide;
-            AnimateOffset(slide, TranslateTransform.YProperty, offset, 0, milliseconds);
-            card.BeginAnimation(OpacityProperty, Motion(.55, 1, milliseconds));
-        }
 
         private void TilePlayMouseEnter(object sender, MouseEventArgs e)
         {

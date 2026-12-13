@@ -149,8 +149,8 @@ namespace GameShelf
                 var artwork = Game.CustomBackdrop();
                 PreviewPanel.Results.ItemsSource = new[]
                 {
-                    new { Name = "Sample game", SourceStatus = "Steam", Artwork = artwork, Playing = false, LiveSession = "" },
-                    new { Name = "Another app", SourceStatus = "Windows", Artwork = artwork, Playing = false, LiveSession = "" }
+                    new { Name = "Sample game", SourceStatus = "Steam", Artwork = artwork, ArtworkPlacement = (ArtworkPlacement?)null, Playing = false, LiveSession = "" },
+                    new { Name = "Another app", SourceStatus = "Windows", Artwork = artwork, ArtworkPlacement = (ArtworkPlacement?)null, Playing = false, LiveSession = "" }
                 };
             }
             else PreviewPanel.Results.ItemsSource = examples;

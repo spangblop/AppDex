@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Microsoft.Win32;
@@ -16,14 +17,111 @@ namespace GameShelf
         private readonly Random dice = new Random();
         private string lastDicePick;
         private bool backupBusy;
+        private bool healthCheckBusy;
+        private Dictionary<string, string[]> missingExecutables = new Dictionary<string, string[]>();
+        private string[] shortcutConflicts = Array.Empty<string>();
+        public static readonly DependencyProperty HasMissingExecutableProperty = DependencyProperty.RegisterAttached(
+            "HasMissingExecutable", typeof(bool), typeof(LibraryWindow), new PropertyMetadata(false));
+        public static bool GetHasMissingExecutable(DependencyObject element) => (bool)element.GetValue(HasMissingExecutableProperty);
+        public static void SetHasMissingExecutable(DependencyObject element, bool value) => element.SetValue(HasMissingExecutableProperty, value);
         internal bool HasBackupOperation => backupBusy;
         private string ProfileFolder => Path.GetDirectoryName(catalog.PreferencesFile);
 
-        private void OpenToolsMenu(object sender, RoutedEventArgs e) =>
-            ShowMenu(ToolsButton, null, true,
+        private void OpenToolsMenu(object sender, RoutedEventArgs e)
+        {
+            var choices = new List<MenuChoice> {
                 new MenuChoice("Backup and restore", OpenBackupPanel),
                 new MenuChoice("Dice blacklist", OpenDiceBlacklist),
-                new MenuChoice("Activity", () => OpenActivity(null, null)));
+                new MenuChoice("Activity", () => OpenActivity(null, null)),
+                new MenuChoice("Library health check", CheckLibraryHealth, toolTip: "Checks for and flags missing executable paths.")
+            };
+            if (missingExecutables.Count != 0 && !healthCheckBusy)
+                choices.Add(new MenuChoice("Clear health highlights", () =>
+                {
+                    missingExecutables.Clear();
+                    RefreshHealthMarks();
+                    Announce("Library health highlights cleared.");
+                }));
+            if (shortcutConflicts.Length != 0) choices.Add(new MenuChoice("Review shortcut conflicts", ShowShortcutConflicts));
+            ShowMenu(ToolsButton, null, true, choices.ToArray());
+        }
+
+        private async void CheckLibraryHealth()
+        {
+            if (healthCheckBusy) return;
+            healthCheckBusy = true;
+            var library = Games.Select(game => new { Game = game, Settings = game.Settings }).ToArray();
+            Announce("Checking executable paths…");
+            try
+            {
+                var missing = await Task.Run(() => library.Select(item => new {
+                    item.Game, item.Settings, Paths = item.Game.IsWebsite ? Array.Empty<string>() : MissingExecutablePaths(item.Settings)
+                }).Where(item => item.Paths.Length != 0).ToArray());
+                if (libraryClosed) return;
+                var current = new HashSet<Game>(Games);
+                missingExecutables = missing.Where(item => current.Contains(item.Game) && ReferenceEquals(item.Game.Settings, item.Settings))
+                    .ToDictionary(item => item.Game.Id, item => item.Paths);
+                shortcutConflicts = FindShortcutConflicts();
+                RefreshHealthMarks();
+                int count = missingExecutables.Count;
+                string result = count == 0 ? "Library health check found no missing executable paths." :
+                    count == 1 ? "One app has a missing executable path. Its tile is highlighted." :
+                    count + " apps have missing executable paths. Their tiles are highlighted.";
+                if (shortcutConflicts.Length != 0) result += " Review shortcut conflicts in Tools.";
+                Announce(result);
+            }
+            catch (Exception error) { if (!libraryClosed) AnnounceError("Couldn't check the library. " + error.Message); }
+            finally { healthCheckBusy = false; }
+        }
+
+        private static string[] MissingExecutablePaths(GameSettings settings) =>
+            new[] { settings.Executable, settings.TrackingExecutable }.Concat(settings.LaunchProfiles.Select(profile => profile.Executable))
+                .Where(path => !string.IsNullOrWhiteSpace(path) && !File.Exists(path))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+        private string[] FindShortcutConflicts()
+        {
+            var bindings = Games.SelectMany(game => LaunchHotkeys.Bindings(game.Settings).Select(binding =>
+                (binding.Modifiers, binding.Key, Name: binding.Profile == null ? game.Name : game.Name + " (" + binding.Profile.Name + ")")));
+            if (QuickLaunchKey != 0 && QuickLaunchModifiers != 0)
+                bindings = bindings.Concat(new[] { (QuickLaunchModifiers, QuickLaunchKey, "Quick Launch") });
+            return bindings.GroupBy(binding => (binding.Modifiers, binding.Key)).Where(group => group.Count() > 1)
+                .Select(group => LaunchHotkeys.Describe(group.Key.Modifiers, group.Key.Key) + "\n" +
+                    string.Join(", ", group.Select(binding => binding.Name))).ToArray();
+        }
+
+        private void ShowShortcutConflicts()
+        {
+            shortcutConflicts = FindShortcutConflicts();
+            var rows = new StackPanel();
+            if (shortcutConflicts.Length == 0) rows.Children.Add(ToolsNote("No shortcut conflicts remain."));
+            foreach (string conflict in shortcutConflicts) rows.Children.Add(ToolsNote(conflict));
+            rows.Children.Add(ToolButton("Open Shortcut Manager", ShowShortcutManager));
+            ShowPanel("Shortcut conflicts", new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        }
+
+        private void RefreshHealthMarks()
+        {
+            foreach (var tile in visible.Concat(Pinned.Children.OfType<Button>())) ApplyHealthMark(tile);
+        }
+
+        private void ApplyHealthMark(Button tile)
+        {
+            var game = tile.DataContext as Game;
+            var group = tile.DataContext as AppGroup;
+            string[] paths = null;
+            bool missing = game != null ? missingExecutables.TryGetValue(game.Id, out paths) :
+                group != null && group.Apps.Any(missingExecutables.ContainsKey);
+            SetHasMissingExecutable(tile, missing);
+            if (game != null)
+            {
+                if (missing) tile.ToolTip = "Missing executable paths\n" + string.Join("\n", paths);
+                else tile.SetBinding(ToolTipProperty, new System.Windows.Data.Binding(nameof(Game.AccessibleName)));
+            }
+            else if (group != null) tile.ToolTip = missing ? "An app in this group has a missing executable path." : "Open " + group.Name;
+            if (missing) AutomationProperties.SetHelpText(tile, "Missing executable path");
+            else tile.ClearValue(AutomationProperties.HelpTextProperty);
+        }
 
         private void OpenBackupPanel()
         {

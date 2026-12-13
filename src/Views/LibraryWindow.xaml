@@ -9,6 +9,38 @@
   <Window.Resources>
     <ResourceDictionary>
     <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Controls/Controls.xaml"/></ResourceDictionary.MergedDictionaries>
+    <Style x:Key="WhatsNewCardButton" TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource AppBackground}"/>
+      <Setter Property="Foreground" Value="{DynamicResource AppText}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Card" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource AppEdge}"
+              BorderThickness="1" CornerRadius="{DynamicResource AppChromeCorner}" Padding="{TemplateBinding Padding}">
+            <ContentPresenter/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AppAccentText}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AppAccentText}"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Card" Property="Opacity" Value="0.8"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="MissingExecutableTint" TargetType="Border">
+      <Setter Property="Visibility" Value="Collapsed"/>
+      <Setter Property="IsHitTestVisible" Value="False"/>
+      <Setter Property="Background" Value="#59B71D30"/>
+      <Setter Property="BorderBrush" Value="#FFFF5C68"/>
+      <Setter Property="BorderThickness" Value="2"/>
+      <Setter Property="CornerRadius" Value="{DynamicResource AppTileCorner}"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Path=(local:LibraryWindow.HasMissingExecutable), RelativeSource={RelativeSource AncestorType=Button}}" Value="True">
+          <Setter Property="Visibility" Value="Visible"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
     <Style x:Key="TileMultilineTitle" TargetType="TextBlock">
       <Setter Property="TextWrapping" Value="Wrap"/>
       <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
@@ -99,11 +131,9 @@
             <Border x:Name="HoverGlow" Style="{StaticResource TileGlow}" CornerRadius="{DynamicResource AppGlowCorner}"/>
             <Grid Background="Transparent">
               <Border CornerRadius="{DynamicResource AppTileCorner}" Background="{DynamicResource AppTileSurface}"/>
-              <Border x:Name="ArtworkSurface" CornerRadius="{DynamicResource AppTileCorner}">
-                <Border.Background>
-                  <ImageBrush ImageSource="{Binding Artwork}" Stretch="{DynamicResource AppCrop}" Opacity="{DynamicResource AppArtworkOpacity}" RenderOptions.BitmapScalingMode="HighQuality"/>
-                </Border.Background>
-              </Border>
+              <local:ArtworkBorder x:Name="ArtworkSurface" CornerRadius="{DynamicResource AppTileCorner}"
+                  Artwork="{Binding Artwork}" Placement="{Binding ArtworkPlacement}"
+                  Fit="{DynamicResource AppCrop}" ArtworkOpacity="{DynamicResource AppArtworkOpacity}" RenderOptions.BitmapScalingMode="HighQuality"/>
               <Border CornerRadius="{DynamicResource AppTileCorner}" Opacity="{DynamicResource AppCoverShade}">
                 <Border.Background>
                   <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
@@ -149,7 +179,7 @@
               </Grid>
                             <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="9" Padding="7,3" CornerRadius="5"
                   Background="#ED131817" IsHitTestVisible="False" Visibility="{DynamicResource AppSourceVisibility}">
-                <TextBlock Text="{Binding SourceStatus}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
+                <TextBlock x:Name="TileSource" Text="{Binding SourceStatus}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
               </Border>
               <Border x:Name="Outline" CornerRadius="{DynamicResource AppTileCorner}" BorderThickness="{DynamicResource AppTileOutline}" BorderBrush="{DynamicResource AppEdge}" IsHitTestVisible="False"/>
               <Button x:Name="EditButton" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9"
@@ -161,6 +191,7 @@
               </Button>
             </Grid>
         <Border x:Name="HoverSweep" IsHitTestVisible="False" CornerRadius="{DynamicResource AppTileCorner}"/>
+        <Border Style="{StaticResource MissingExecutableTint}"/>
         <local:TileLaunchCue x:Name="LaunchCue"/>
             </Grid></Grid>
             <ControlTemplate.Triggers>
@@ -195,11 +226,11 @@
           <Grid>
             <Grid.RowDefinitions><RowDefinition x:Name="ArtRow"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <Grid.ColumnDefinitions><ColumnDefinition x:Name="ArtColumn"/><ColumnDefinition x:Name="TextColumn" Width="0"/></Grid.ColumnDefinitions>
-            <Border x:Name="ArtworkSurface" CornerRadius="{DynamicResource AppArtworkCorner}" ClipToBounds="True">
-              <Border.Background><ImageBrush ImageSource="{Binding Artwork}" Stretch="{DynamicResource AppCrop}" Opacity="{DynamicResource AppArtworkOpacity}"/></Border.Background>
-            </Border>
+            <local:ArtworkBorder x:Name="ArtworkSurface" CornerRadius="{DynamicResource AppArtworkCorner}" ClipToBounds="True"
+                  Artwork="{Binding Artwork}" Placement="{Binding ArtworkPlacement}"
+                  Fit="{DynamicResource AppCrop}" ArtworkOpacity="{DynamicResource AppArtworkOpacity}"/>
             <Border CornerRadius="4" Background="#ED15191C" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5" Padding="5,2" Visibility="{DynamicResource AppSourceVisibility}">
-              <TextBlock Text="{Binding SourceStatus}" Foreground="White" FontSize="10" TextTrimming="CharacterEllipsis"/>
+              <TextBlock x:Name="TileSource" Text="{Binding SourceStatus}" Foreground="White" FontSize="10" TextTrimming="CharacterEllipsis"/>
             </Border>
             <Grid x:Name="LabelArea" Grid.Row="1" Margin="7,8,5,3" VerticalAlignment="Center">
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -231,6 +262,7 @@
           </Grid>
         </Border>
         <Border x:Name="HoverSweep" IsHitTestVisible="False" CornerRadius="{DynamicResource AppTileCorner}"/>
+        <Border Style="{StaticResource MissingExecutableTint}"/>
         <local:TileLaunchCue x:Name="LaunchCue"/>
         </Grid></Grid>
         <ControlTemplate.Triggers>
@@ -264,9 +296,9 @@
             Padding="4">
           <Grid ClipToBounds="True">
             <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-            <Border x:Name="ArtworkSurface" CornerRadius="{DynamicResource AppArtworkCorner}">
-              <Border.Background><ImageBrush ImageSource="{Binding Artwork}" Stretch="{DynamicResource AppCrop}" Opacity="{DynamicResource AppArtworkOpacity}"/></Border.Background>
-            </Border>
+            <local:ArtworkBorder x:Name="ArtworkSurface" CornerRadius="{DynamicResource AppArtworkCorner}"
+                  Artwork="{Binding Artwork}" Placement="{Binding ArtworkPlacement}"
+                  Fit="{DynamicResource AppCrop}" ArtworkOpacity="{DynamicResource AppArtworkOpacity}"/>
             <Border Opacity=".24" Background="#24163D" IsHitTestVisible="False"/>
             <Path Fill="{DynamicResource AppAccent}" Data="M 0,0 L 17,0 0,16 Z" HorizontalAlignment="Left" VerticalAlignment="Top"
                 IsHitTestVisible="False"/>
@@ -297,10 +329,10 @@
               </Grid>
             </Grid>
             <Border HorizontalAlignment="Left" VerticalAlignment="Top" Background="#F218192A" Padding="5,2" Margin="8,5,0,0" CornerRadius="1" Visibility="{DynamicResource AppSourceVisibility}">
-              <TextBlock Text="{Binding SourceStatus}" Foreground="{DynamicResource AppAccentOnDark}"
+              <TextBlock x:Name="TileSource" Text="{Binding SourceStatus}" Foreground="{DynamicResource AppAccentOnDark}"
                   FontSize="10" FontWeight="Bold"/>
             </Border>
-            <Button Width="26" Height="25" Margin="4" HorizontalAlignment="Right" VerticalAlignment="Top" Padding="0"
+            <Button x:Name="EditButton" Width="26" Height="25" Margin="4" HorizontalAlignment="Right" VerticalAlignment="Top" Padding="0"
                 Background="#EC181B2C" Foreground="White" Style="{StaticResource ActionButton}" Visibility="{DynamicResource AppEditVisibility}" Click="EditCover"
                 AutomationProperties.Name="{Binding EditName}" ToolTip="{Binding EditName}">
               <TextBlock Text="&#xE70F;" FontFamily="Segoe MDL2 Assets"/>
@@ -308,6 +340,7 @@
           </Grid>
         </Border>
         <Border x:Name="HoverSweep" IsHitTestVisible="False" CornerRadius="{DynamicResource AppTileCorner}"/>
+        <Border Style="{StaticResource MissingExecutableTint}"/>
         <local:TileLaunchCue x:Name="LaunchCue"/>
         </Grid></Grid>
         <ControlTemplate.Triggers>
@@ -329,11 +362,11 @@
         <Border x:Name="Paper" BorderBrush="{DynamicResource AppEdge}" BorderThickness="{DynamicResource AppTileOutline}" Background="{DynamicResource AppTileSurface}" Padding="6" CornerRadius="{DynamicResource AppTileCorner}">
           <Grid>
             <Grid.RowDefinitions><RowDefinition Height="25"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-            <TextBlock Text="{Binding SourceStatus}" Visibility="{DynamicResource AppSourceVisibility}" Foreground="{DynamicResource AppAccentText}" FontSize="10.5" FontWeight="Bold"
+            <TextBlock x:Name="TileSource" Text="{Binding SourceStatus}" Visibility="{DynamicResource AppSourceVisibility}" Foreground="{DynamicResource AppAccentText}" FontSize="10.5" FontWeight="Bold"
                 Margin="3,3,27,2" VerticalAlignment="Top" TextTrimming="CharacterEllipsis"/>
-            <Border x:Name="ArtworkSurface" Grid.Row="1" CornerRadius="{DynamicResource AppArtworkCorner}" BorderBrush="{DynamicResource AppEdge}" BorderThickness="1">
-              <Border.Background><ImageBrush ImageSource="{Binding Artwork}" Stretch="{DynamicResource AppCrop}" Opacity="{DynamicResource AppArtworkOpacity}"/></Border.Background>
-            </Border>
+            <local:ArtworkBorder x:Name="ArtworkSurface" Grid.Row="1" CornerRadius="{DynamicResource AppArtworkCorner}" BorderBrush="{DynamicResource AppEdge}" BorderThickness="1"
+                  Artwork="{Binding Artwork}" Placement="{Binding ArtworkPlacement}"
+                  Fit="{DynamicResource AppCrop}" ArtworkOpacity="{DynamicResource AppArtworkOpacity}"/>
             <Grid Grid.Row="2" Margin="3,7,3,3">
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <Grid>
@@ -358,13 +391,14 @@
                 <local:LaunchSpinner x:Name="LoadingSpinner" Style="{StaticResource TileLaunchSpinner}" Width="26" Height="26" Margin="-3"/>
               </Grid>
             </Grid>
-            <Button Width="22" Height="21" HorizontalAlignment="Right" VerticalAlignment="Top" Padding="0"
+            <Button x:Name="EditButton" Width="22" Height="21" HorizontalAlignment="Right" VerticalAlignment="Top" Padding="0"
                 Style="{StaticResource ActionButton}" Visibility="{DynamicResource AppEditVisibility}" Click="EditCover" AutomationProperties.Name="{Binding EditName}" ToolTip="{Binding EditName}">
               <TextBlock Text="&#xE70F;" FontFamily="Segoe MDL2 Assets" FontSize="11"/>
             </Button>
           </Grid>
         </Border>
         <Border x:Name="HoverSweep" IsHitTestVisible="False" CornerRadius="{DynamicResource AppTileCorner}"/>
+        <Border Style="{StaticResource MissingExecutableTint}"/>
         <local:TileLaunchCue x:Name="LaunchCue"/>
         </Grid></Grid>
         <ControlTemplate.Triggers>
@@ -387,9 +421,9 @@
             Padding="5" CornerRadius="{DynamicResource AppTileCorner}">
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width=".33*" MaxWidth="{DynamicResource AppSideArtworkMax}"/><ColumnDefinition Width=".67*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Border x:Name="ArtworkSurface" CornerRadius="{DynamicResource AppArtworkCorner}">
-              <Border.Background><ImageBrush ImageSource="{Binding Artwork}" Stretch="{DynamicResource AppCrop}" Opacity="{DynamicResource AppArtworkOpacity}"/></Border.Background>
-            </Border>
+            <local:ArtworkBorder x:Name="ArtworkSurface" CornerRadius="{DynamicResource AppArtworkCorner}"
+                  Artwork="{Binding Artwork}" Placement="{Binding ArtworkPlacement}"
+                  Fit="{DynamicResource AppCrop}" ArtworkOpacity="{DynamicResource AppArtworkOpacity}"/>
             <Border Grid.Column="1" BorderBrush="{DynamicResource AppEdge}" BorderThickness="1,0,0,0" Margin="6,0,0,0" Padding="9,5,3,4">
               <Grid VerticalAlignment="Center">
                 <Grid.RowDefinitions>
@@ -398,7 +432,7 @@
                   <RowDefinition Height="Auto" SharedSizeGroup="TileInstanceRow"/>
                   <RowDefinition Height="Auto" SharedSizeGroup="TileStatsRow"/>
                 </Grid.RowDefinitions>
-                <TextBlock Text="{Binding SourceStatus}" Visibility="{DynamicResource AppSourceVisibility}" Foreground="{DynamicResource AppAccentText}"
+                <TextBlock x:Name="TileSource" Text="{Binding SourceStatus}" Visibility="{DynamicResource AppSourceVisibility}" Foreground="{DynamicResource AppAccentText}"
                     FontSize="10" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
                 <TextBlock Grid.Row="1" x:Name="TileTitle" Text="{Binding Name}" Foreground="{DynamicResource AppText}" FontWeight="Bold" FontSize="{DynamicResource AppTileTitleSize}"
                     Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
@@ -410,7 +444,7 @@
               </Grid>
             </Border>
             <Grid Grid.Column="2" Width="26" Margin="2,0,0,0">
-              <Button Width="25" Height="24" VerticalAlignment="Top" Padding="0" Style="{StaticResource ActionButton}" Visibility="{DynamicResource AppEditVisibility}" Click="EditCover"
+              <Button x:Name="EditButton" Width="25" Height="24" VerticalAlignment="Top" Padding="0" Style="{StaticResource ActionButton}" Visibility="{DynamicResource AppEditVisibility}" Click="EditCover"
                   AutomationProperties.Name="{Binding EditName}" ToolTip="{Binding EditName}">
                 <TextBlock Text="&#xE70F;" FontFamily="Segoe MDL2 Assets" FontSize="11"/>
               </Button>
@@ -424,6 +458,7 @@
           </Grid>
         </Border>
         <Border x:Name="HoverSweep" IsHitTestVisible="False" CornerRadius="{DynamicResource AppTileCorner}"/>
+        <Border Style="{StaticResource MissingExecutableTint}"/>
         <local:TileLaunchCue x:Name="LaunchCue"/>
         </Grid></Grid>
         <ControlTemplate.Triggers>
@@ -472,6 +507,7 @@
                 AutomationProperties.Name="Group options" ToolTip="Group options" Click="GroupMore"/>
           </Grid>
         </Border>
+        <Border Style="{StaticResource MissingExecutableTint}"/>
         </Grid></Grid>
         <ControlTemplate.Triggers>
           <Trigger Property="Tag" Value="Compact">
@@ -509,6 +545,7 @@
     </Style>
     </ResourceDictionary>
   </Window.Resources>
+  <Grid x:Name="ClientArea" SizeChanged="ResizeInterface">
   <Grid x:Name="Page" LayoutTransform="{DynamicResource AppScale}" Background="{DynamicResource AppCanvas}">
     <Border Background="{DynamicResource AppWallpaper}" IsHitTestVisible="False"/>
     <Border Background="{DynamicResource AppTexture}" IsHitTestVisible="False"/>
@@ -587,15 +624,20 @@
             BorderThickness="1" CornerRadius="{DynamicResource AppChromeCorner}" Margin="10,9,0,9" Padding="10,13,10,10">
           <DockPanel>
             <StackPanel DockPanel.Dock="Top">
-              <Button x:Name="LibraryHome" Style="{StaticResource ActionButton}" Click="GoHome" AutomationProperties.Name="Library"
-                  HorizontalContentAlignment="Left" Padding="9,6" Margin="0,0,0,17">
-                <StackPanel Orientation="Horizontal">
-                  <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE80F;" FontSize="13" VerticalAlignment="Center"
-                      Margin="0,0,8,0" Foreground="{DynamicResource AppAccentText}"/>
-                  <TextBlock Text="Library" VerticalAlignment="Center"/>
-                </StackPanel>
-              </Button>
-              <TextBlock Text="Pinned" Foreground="{DynamicResource AppMuted}" FontWeight="SemiBold" FontSize="12" Margin="6,0,0,9"/>
+              <DockPanel Margin="0,0,0,12">
+                <Button x:Name="PinRailToggle" DockPanel.Dock="Right" Width="28" Padding="2" Margin="5,0,0,0"
+                    Content="‹" Style="{StaticResource ActionButton}" Click="TogglePinnedRail"
+                    ToolTip="Collapse pinned sidebar" AutomationProperties.Name="Collapse pinned sidebar"/>
+                <Button x:Name="LibraryHome" Style="{StaticResource ActionButton}" Click="GoHome" AutomationProperties.Name="Library"
+                    HorizontalContentAlignment="Left" Padding="9,6">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="LibraryHomeIcon" FontFamily="Segoe MDL2 Assets" Text="&#xE80F;" FontSize="13" VerticalAlignment="Center"
+                        Margin="0,0,8,0" Foreground="{DynamicResource AppAccentText}"/>
+                    <TextBlock x:Name="LibraryHomeLabel" Text="Library" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+              </DockPanel>
+              <TextBlock x:Name="PinnedHeading" Text="Pinned" Foreground="{DynamicResource AppMuted}" FontWeight="SemiBold" FontSize="12" Margin="6,0,0,9"/>
             </StackPanel>
             <Grid>
               <local:LibraryScrollViewer x:Name="PinnedScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
@@ -693,6 +735,9 @@
           <Button x:Name="BuildNumber" DockPanel.Dock="Right" Margin="12,0,0,0" Padding="0" BorderThickness="0"
               Style="{StaticResource ActionButton}" Background="Transparent" Foreground="{DynamicResource AppMuted}"
               FontSize="12" Click="OpenCredits" ToolTip="Credits" AutomationProperties.Name="Open credits"/>
+          <Button x:Name="WhatsNewButton" DockPanel.Dock="Left" Content="What's New" Margin="0,0,12,0" Padding="0" BorderThickness="0"
+              Style="{StaticResource ActionButton}" Background="Transparent" Foreground="{DynamicResource AppAccentText}"
+              FontSize="12" Click="OpenWhatsNewFromFooter" Visibility="Collapsed"/>
           <TextBlock x:Name="Status" Foreground="{DynamicResource AppMuted}" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" FontSize="12"/>
         </DockPanel>
       </Border>
@@ -754,5 +799,6 @@
         <TextBlock x:Name="LaunchNoticeText" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
       </DockPanel>
     </Border>
+  </Grid>
   </Grid>
 </Window>

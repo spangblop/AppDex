@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.Serialization;
+using System.Windows;
 using System.Windows.Media;
 
 namespace GameShelf
@@ -23,6 +24,13 @@ namespace GameShelf
         [DataMember] public bool ShowPlaytime = true, ShowSource = true, ShowStats = true, ShowEdit = true, ShowPlay = true;
         [DataMember] public Stretch Crop = Stretch.UniformToFill;
         [DataMember] public string[] Colors;
+
+        internal double TileShapeWidth => Columns == 0 ? Width : MaximumWidth;
+        internal double TileShapeWidthLimit => Columns == 0 ? 520 : 720;
+
+        internal Size SnapTileSize(double width, double height) => new Size(
+            Math.Round(Math.Max(100, Math.Min(TileShapeWidthLimit, width)), MidpointRounding.AwayFromZero),
+            Math.Round(Math.Max(64, Math.Min(480, height)), MidpointRounding.AwayFromZero));
 
         internal AppearanceOptions Copy()
         {

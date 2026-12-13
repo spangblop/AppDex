@@ -73,7 +73,7 @@ namespace GameShelf
             if (tileDrag == null)
             {
                 if (pressedTile == null || !pressedTile.IsVisible) return;
-                Vector delta = pointer - pressPoint;
+                Vector delta = (pointer - pressPoint) * interfaceScale;
                 if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
                     Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
                 if (!BeginTileDrag(pressedTile, pressedTileId, pressPoint)) return;
@@ -96,7 +96,7 @@ namespace GameShelf
             string[] order = visibleIds.ToArray();
             var slots = visible.Select(card => new Rect(LayoutInformation.GetLayoutSlot(card).TopLeft, card.RenderSize)).ToArray();
             var size = tile.RenderSize;
-            double dpi = VisualTreeHelper.GetDpi(tile).PixelsPerInchX * preferences.Scale;
+            double dpi = VisualTreeHelper.GetDpi(tile).PixelsPerInchX * interfaceScale;
             var image = new RenderTargetBitmap((int)Math.Ceiling(size.Width * dpi / 96),
                 (int)Math.Ceiling(size.Height * dpi / 96), dpi, dpi, PixelFormats.Pbgra32);
             var snapshot = new DrawingVisual();

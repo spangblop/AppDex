@@ -8,7 +8,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace GameShelf
@@ -44,6 +43,7 @@ namespace GameShelf
         private Button artworkHoverTile;
         private Game idleArtworkGame;
         private ImageSource customCornerArtwork;
+        private bool pinnedRailCompact, expandPinsInNarrowWindow;
 
         private AppGroup ActiveGroup { get { return preferences.Groups.FirstOrDefault(g => g.Id == activeGroupId); } }
 
@@ -155,8 +155,7 @@ namespace GameShelf
                 else RefreshIdleArtwork();
                 LibraryScroll.ScrollToVerticalOffset(hiddenLibraryOffset);
                 PinnedScroll.ScrollToVerticalOffset(hiddenPinnedOffset);
-                if (!preferences.SawVersionOneIntro)
-                    Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(ShowVersionOneIntro));
+                QueueWhatsNew();
                 return;
             }
 
@@ -326,24 +325,29 @@ namespace GameShelf
                 button.DataContext = app;
                 button.Margin = new Thickness(0, 0, 0, 7);
                 button.Padding = new Thickness(0);
-                button.Height = preferences.Appearance.PinHeight;
+                button.SetResourceReference(HeightProperty, "AppPinnedTileHeight");
                 button.RenderTransform = new TranslateTransform();
                 button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                 button.VerticalContentAlignment = VerticalAlignment.Stretch;
-                var artwork = new Image { Stretch = preferences.Appearance.Crop, Opacity = preferences.Appearance.PinArtwork };
-                artwork.SetBinding(Image.SourceProperty, new System.Windows.Data.Binding("Artwork") { Source = app });
+                var artwork = new ArtworkBorder { Fit = preferences.Appearance.Crop, ArtworkOpacity = preferences.Appearance.PinArtwork };
+                artwork.SetBinding(ArtworkBorder.ArtworkProperty, new System.Windows.Data.Binding(nameof(Game.Artwork)) { Source = app });
+                artwork.SetBinding(ArtworkBorder.PlacementProperty, new System.Windows.Data.Binding(nameof(Game.ArtworkPlacement)) { Source = app });
                 var shade = new Border { Background = new LinearGradientBrush(
                     Color.FromArgb(238, 13, 17, 24), Color.FromArgb(40, 13, 17, 24), 344) };
                 var label = new TextBlock { Text = app.Name, FontSize = 13, FontWeight = FontWeights.SemiBold,
                     Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis,
                     VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 6, 0) };
                 label.SetResourceReference(TextBlock.FontSizeProperty, "AppBodySize");
+                label.SetResourceReference(VisibilityProperty, "AppPinnedLabelVisibility");
                 var spinner = new LaunchSpinner {
                     Style = (Style)FindResource("TileLaunchSpinner"), Margin = new Thickness(0, 0, 5, 0)
                 };
                 var caption = new DockPanel { Children = { spinner, label } };
                 DockPanel.SetDock(spinner, Dock.Right);
-                var face = new Grid { ClipToBounds = true, Children = { artwork, shade, caption } };
+                shade.SetResourceReference(VisibilityProperty, "AppPinnedLabelVisibility");
+                var tint = new Border();
+                tint.SetResourceReference(StyleProperty, "MissingExecutableTint");
+                var face = new Grid { ClipToBounds = true, Children = { artwork, shade, caption, tint } };
                 button.Content = new Grid { Children = { face, new TileLaunchCue() } };
                 button.Click += delegate { Launch(app, button); };
                 RegisterDragTarget(button, app.Id);
@@ -352,6 +356,7 @@ namespace GameShelf
                 var launchDescription = new System.Windows.Data.Binding("AccessibleName");
                 button.SetBinding(ToolTipProperty, launchDescription);
                 button.SetBinding(AutomationProperties.NameProperty, launchDescription);
+                ApplyHealthMark(button);
                 Pinned.Children.Add(button);
             }
             if (preferences.Pins.Count == 0)
@@ -359,6 +364,7 @@ namespace GameShelf
                 var hint = new TextBlock { Text = "Drag an app here or right-click it to pin it.", FontSize = 12, TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(6, 1, 0, 0) };
                 hint.SetResourceReference(ForegroundProperty, "AppMuted");
+                hint.SetResourceReference(VisibilityProperty, "AppPinnedLabelVisibility");
                 Pinned.Children.Add(hint);
             }
         }
@@ -482,10 +488,11 @@ namespace GameShelf
             var gallery = new UniformGrid { Rows = 1, Columns = Math.Min(3, group.Apps.Count), ClipToBounds = true };
             foreach (string id in group.Apps.Take(3))
             {
-                var picture = new ImageBrush { Stretch = preferences.Appearance.Crop, Opacity = preferences.Appearance.ArtworkOpacity };
-                System.Windows.Data.BindingOperations.SetBinding(picture, ImageBrush.ImageSourceProperty,
-                    new System.Windows.Data.Binding(nameof(Game.Artwork)) { Source = all[id] });
-                gallery.Children.Add(new Border { Background = picture, Margin = new Thickness(0, 0, 1, 0) });
+                var picture = new ArtworkBorder { Fit = preferences.Appearance.Crop, ArtworkOpacity = preferences.Appearance.ArtworkOpacity,
+                    Margin = new Thickness(0, 0, 1, 0) };
+                picture.SetBinding(ArtworkBorder.ArtworkProperty, new System.Windows.Data.Binding(nameof(Game.Artwork)) { Source = all[id] });
+                picture.SetBinding(ArtworkBorder.PlacementProperty, new System.Windows.Data.Binding(nameof(Game.ArtworkPlacement)) { Source = all[id] });
+                gallery.Children.Add(picture);
             }
             button.Content = gallery;
             AutomationProperties.SetName(button, "Open group " + group.Name + ", " + AppCount(group.Apps.Count));
@@ -507,6 +514,7 @@ namespace GameShelf
             visible.Add(tile);
             visibleIds.Add(id);
             Covers.Children.Add(tile);
+            ApplyHealthMark(tile);
             RegisterDragTarget(tile, id);
         }
 
@@ -603,7 +611,10 @@ namespace GameShelf
             {
                 var options = preferences.Appearance;
                 bool right = options.Sidebar == 1;
-                double rail = options.Sidebar == 2 ? 0 : Math.Min(options.SidebarWidth, Math.Max(86, available * .32));
+                if (!NarrowPinnedRail) expandPinsInNarrowWindow = false;
+                bool compact = preferences.PinnedSidebarCollapsed || (NarrowPinnedRail && !expandPinsInNarrowWindow);
+                UpdatePinnedRail(compact, right, options);
+                double rail = options.Sidebar == 2 ? 0 : compact ? 60 : Math.Min(options.SidebarWidth, Math.Max(86, available * .32));
                 SidebarColumn.Width = right ? new GridLength(1, GridUnitType.Star) : new GridLength(rail);
                 LibraryColumn.Width = right ? new GridLength(rail) : new GridLength(1, GridUnitType.Star);
                 Grid.SetColumn(PinnedRail, right ? 1 : 0);
@@ -617,9 +628,42 @@ namespace GameShelf
                 AppMark.Visibility = available >= 265 ? Visibility.Visible : Visibility.Collapsed;
                 TotalPlaytimeLabel.Text = available >= 295 ? "Total playtime" : "Playtime";
                 CountText.Visibility = workspace >= 255 ? Visibility.Visible : Visibility.Collapsed;
-                Drawer.Width = Math.Min(490, Math.Max(0, available - Drawer.Margin.Left - Drawer.Margin.Right));
+                ResizeDrawer(available);
             }
             ResizeTiles();
+        }
+
+        private bool NarrowPinnedRail => ClientArea.ActualWidth > 0 && ClientArea.ActualWidth < 840;
+        private double PinnedTileHeight => pinnedRailCompact ? 37 : preferences.Appearance.PinHeight;
+
+        private void TogglePinnedRail(object sender, RoutedEventArgs e)
+        {
+            preferences.PinnedSidebarCollapsed = !pinnedRailCompact;
+            expandPinsInNarrowWindow = pinnedRailCompact && NarrowPinnedRail;
+            QueuePreferences();
+            ResizeLibrary();
+        }
+
+        private void UpdatePinnedRail(bool compact, bool right, AppearanceOptions options)
+        {
+            if (pinnedRailCompact != compact) EndTileDrag(false);
+            pinnedRailCompact = compact;
+            var labels = compact ? Visibility.Collapsed : Visibility.Visible;
+            if (!Equals(Resources["AppPinnedLabelVisibility"], labels)) Resources["AppPinnedLabelVisibility"] = labels;
+            double pinHeight = PinnedTileHeight;
+            if (!Equals(Resources["AppPinnedTileHeight"], pinHeight)) Resources["AppPinnedTileHeight"] = pinHeight;
+            PinnedHeading.Visibility = LibraryHomeLabel.Visibility = labels;
+            LibraryHomeIcon.Margin = new Thickness(0, 0, compact ? 0 : 8, 0);
+            LibraryHome.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+            LibraryHome.Padding = compact ? new Thickness(3, 6, 3, 6) : new Thickness(7, 6, 4, 6);
+            PinnedRail.Padding = compact ? new Thickness(5, 9, 5, 10) : new Thickness(10, 13, 10, 10);
+            DockPanel.SetDock(PinRailToggle, compact ? Dock.Top : Dock.Right);
+            PinRailToggle.Width = compact ? double.NaN : 26;
+            PinRailToggle.Margin = compact ? new Thickness(0, 0, 0, 5) : new Thickness(4, 0, 0, 0);
+            PinRailToggle.Content = compact == right ? "‹" : "›";
+            string hint = compact ? "Expand pinned sidebar" : "Collapse pinned sidebar";
+            PinRailToggle.ToolTip = hint;
+            AutomationProperties.SetName(PinRailToggle, hint);
         }
 
         private void ResizeTiles()
@@ -627,11 +671,36 @@ namespace GameShelf
             double viewport = LibraryScroll.ViewportWidth > 0 ? LibraryScroll.ViewportWidth : 350;
             double width = Math.Max(40, viewport - Covers.Margin.Left - Covers.Margin.Right - 2);
             var appearance = preferences.Appearance;
-            int columns = appearance.Columns == 0 ? Math.Max(1, (int)(width / appearance.Width))
-                : Math.Min(appearance.Columns, Math.Max(1, (int)(width / (90 + appearance.Gap))));
-            double tileWidth = Math.Floor(Math.Max(32, Math.Min(width / columns - appearance.Gap, appearance.MaximumWidth)));
-            double tileHeight = appearance.Height;
-            if (tileDrag != null && visible.Count > 0 && Math.Abs(visible[0].Width - tileWidth) > 1) EndTileDrag(false);
+            bool automatic = appearance.Columns == 0;
+            double preferred = Math.Min(appearance.TileShapeWidth, appearance.MaximumWidth) * tileScaleFactor;
+            double limit = appearance.MaximumWidth * tileScaleFactor;
+            // Leave one DIP per column for layout rounding on scaled displays.
+            double spacing = appearance.Gap + 1;
+            int columns;
+            if (!automatic)
+            {
+                columns = Math.Min(appearance.Columns, Math.Max(1, (int)(width / (90 + spacing))));
+            }
+            else if (preferences.DisableResponsiveScaling)
+            {
+                columns = Math.Max(1, (int)(width / (preferred + spacing)));
+                limit = preferred;
+            }
+            else
+            {
+                // Pick a row that stays close to the preferred size without leaving room for most of another tile.
+                int closest = (int)Math.Round(width / (preferred + spacing), MidpointRounding.AwayFromZero);
+                int neededAtLimit = (int)Math.Ceiling(width / (limit + spacing));
+                int fitsComfortably = Math.Max(1, (int)(width / (Math.Max(90, preferred * .8) + spacing)));
+                columns = Math.Min(fitsComfortably, Math.Max(closest, neededAtLimit));
+            }
+            double tileWidth = Math.Floor(Math.Max(32, Math.Min(width / columns - spacing, limit)));
+            double tileHeight = appearance.Height * tileWidth / appearance.TileShapeWidth;
+            double rowWidth = Math.Min(width, columns * (tileWidth + spacing));
+            if (tileDrag != null && visible.Count > 0 &&
+                (visible[0].Width != tileWidth || visible[0].Height != tileHeight || Covers.Width != rowWidth)) EndTileDrag(false);
+            Covers.HorizontalAlignment = HorizontalAlignment.Center;
+            Covers.Width = rowWidth;
             foreach (Button tile in visible)
             {
                 tile.Width = tileWidth;

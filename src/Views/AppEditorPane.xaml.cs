@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -22,6 +23,10 @@ namespace GameShelf
         private readonly uint steamId;
         private readonly bool website;
         private int pictureRequest;
+        private double previewAspect = 16d / 9;
+        private bool refreshingArtwork;
+        private Point? lastArtworkPointer;
+        private ArtworkPlacement artworkAtDragStart;
         internal Game Result { get; private set; }
         internal bool Removed { get; private set; }
         internal event Action Completed;
@@ -45,6 +50,7 @@ namespace GameShelf
             GameName.Text = draft.Name ?? "";
             SearchAliases.Text = draft.Aliases ?? "";
             Executable.Text = draft.Executable ?? "";
+            TrackingExecutable.Text = draft.TrackingExecutable ?? "";
             WebsiteAddress.Text = draft.WebUrl ?? "";
             SelectProfile(0);
             WebsiteFields.Visibility = website ? Visibility.Visible : Visibility.Collapsed;
@@ -53,7 +59,8 @@ namespace GameShelf
             OpenFolderButton.Visibility = game == null || website ? Visibility.Collapsed : Visibility.Visible;
             OpenProfileFolderButton.Visibility = OpenFolderButton.Visibility;
             defaultPicture = game == null ? Game.CustomBackdrop() : game.DefaultArtwork;
-            PicturePreview.ImageSource = game == null ? defaultPicture : game.Artwork;
+            SetPicture(game?.Artwork ?? defaultPicture);
+            ShowArtworkPlacement(draft.ArtworkPlacement ?? ArtworkPlacement.Default);
             ResetPicture.IsEnabled = draft.Picture != null;
             RemoveAppButton.Visibility = game == null ? Visibility.Collapsed : Visibility.Visible;
             PlayStatsFields.DataContext = game;
@@ -132,6 +139,138 @@ namespace GameShelf
             if (string.IsNullOrWhiteSpace(GameName.Text)) GameName.Text = Path.GetFileNameWithoutExtension(dialog.FileName);
         }
 
+        private void BrowseTrackingExecutable(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFileDialog { Title = "Choose the executable to track", Filter = "Windows executables (*.exe)|*.exe" };
+            if (dialog.ShowDialog(Window.GetWindow(this)) == true) TrackingExecutable.Text = dialog.FileName;
+        }
+
+        private void ClearTrackingStatus(object sender, RoutedEventArgs e)
+        {
+            if (TrackingStatus != null) TrackingStatus.Text = "";
+        }
+
+        private async void CheckTrackingExecutable(object sender, RoutedEventArgs e)
+        {
+            string input = TrackingExecutable.Text;
+            CheckTrackingButton.IsEnabled = false;
+            try
+            {
+                string path = GameProcesses.NormalizeTrackingPath(input);
+                if (path == null) { TrackingStatus.Text = "Choose a tracking executable first."; return; }
+                if (!File.Exists(path)) { TrackingStatus.Text = "That executable could not be found."; return; }
+                int session;
+                using (var process = Process.GetCurrentProcess()) session = process.SessionId;
+                bool running = await Task.Run(() => GameProcesses.IsRunning(path, session));
+                if (IsLoaded && string.Equals(input, TrackingExecutable.Text, StringComparison.Ordinal))
+                    TrackingStatus.Text = running ? "Detected " + Path.GetFileName(path) + " running." :
+                        Path.GetFileName(path) + " is not running.";
+            }
+            catch (Exception error) { TrackingStatus.Text = error.Message; }
+            finally { CheckTrackingButton.IsEnabled = true; }
+        }
+
+        internal UIElement ShowArtworkPosition()
+        {
+            ArtworkPosition.IsExpanded = true;
+            return ArtworkZoom;
+        }
+
+        internal UIElement TrackingControl => CheckTrackingButton;
+
+        internal void SetArtworkPreviewFrame(Size size, Stretch fit)
+        {
+            if (size.Width > 0 && size.Height > 0) previewAspect = size.Width / size.Height;
+            ArtworkPositionPreview.Fit = fit;
+            ResizeArtworkPreview(null, null);
+        }
+
+        private void ResizeArtworkPreview(object sender, SizeChangedEventArgs e)
+        {
+            if (ArtworkPositionPane == null || ArtworkPositionPreview == null) return;
+            double available = ArtworkPositionPane.ActualWidth > 0 ? ArtworkPositionPane.ActualWidth : 320;
+            ArtworkPositionPreview.Width = Math.Min(available, 180 * previewAspect);
+            ArtworkPositionPreview.Height = ArtworkPositionPreview.Width / previewAspect;
+        }
+
+        private void SetPicture(ImageSource image)
+        {
+            PicturePreview.Artwork = image;
+            ArtworkPositionPreview.Artwork = image;
+        }
+
+        private void ShowArtworkPlacement(ArtworkPlacement placement)
+        {
+            placement = placement.Normalize();
+            double previousZoom = (draft.ArtworkPlacement ?? ArtworkPlacement.Default).Zoom;
+            draft.ArtworkPlacement = placement.IsDefault ? (ArtworkPlacement?)null : placement;
+            PicturePreview.Placement = draft.ArtworkPlacement;
+            ArtworkPositionPreview.Placement = placement;
+            if (previousZoom == placement.Zoom && ArtworkZoom.Value == placement.Zoom) return;
+            refreshingArtwork = true;
+            ArtworkZoom.Value = placement.Zoom;
+            ArtworkZoomValue.Text = placement.Zoom.ToString("P0");
+            refreshingArtwork = false;
+        }
+
+        private void BeginArtworkPan(object sender, DragStartedEventArgs e)
+        {
+            artworkAtDragStart = draft.ArtworkPlacement ?? ArtworkPlacement.Default;
+            lastArtworkPointer = Mouse.GetPosition(ArtworkPositionPreview);
+        }
+
+        private void PanArtwork(object sender, DragDeltaEventArgs e)
+        {
+            if (!lastArtworkPointer.HasValue) return;
+            Point pointer = Mouse.GetPosition(ArtworkPositionPreview);
+            Vector movement = pointer - lastArtworkPointer.Value;
+            lastArtworkPointer = pointer;
+            MoveArtwork(movement);
+        }
+
+        private void FinishArtworkPan(object sender, DragCompletedEventArgs e)
+        {
+            if (!lastArtworkPointer.HasValue) return;
+            lastArtworkPointer = null;
+            if (e.Canceled) ShowArtworkPlacement(artworkAtDragStart);
+        }
+
+        private void MoveArtwork(Vector movement)
+        {
+            var image = ArtworkPositionPreview.Artwork;
+            if (image == null || movement.LengthSquared == 0) return;
+            var placement = draft.ArtworkPlacement ?? ArtworkPlacement.Default;
+            var moved = placement.Pan(movement, new Size(image.Width, image.Height), ArtworkPositionPreview.RenderSize,
+                ArtworkPositionPreview.Fit);
+            if (moved.X != placement.X || moved.Y != placement.Y) ShowArtworkPlacement(moved);
+        }
+
+        private void PositionArtworkWithKeys(object sender, KeyEventArgs e)
+        {
+            double step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 8 : 1;
+            Vector movement;
+            switch (e.Key)
+            {
+                case Key.Left: movement = new Vector(-step, 0); break;
+                case Key.Right: movement = new Vector(step, 0); break;
+                case Key.Up: movement = new Vector(0, -step); break;
+                case Key.Down: movement = new Vector(0, step); break;
+                default: return;
+            }
+            MoveArtwork(movement);
+            e.Handled = true;
+        }
+
+        private void ChangeArtworkZoom(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (refreshingArtwork || ArtworkZoomValue == null) return;
+            var placement = draft.ArtworkPlacement ?? ArtworkPlacement.Default;
+            placement.Zoom = e.NewValue;
+            ShowArtworkPlacement(placement);
+        }
+
+        private void ResetArtworkPosition(object sender, RoutedEventArgs e) => ShowArtworkPlacement(ArtworkPlacement.Default);
+
         private async void OpenInstallFolder(object sender, RoutedEventArgs e)
         {
             if (editedApp == null) return;
@@ -168,7 +307,7 @@ namespace GameShelf
             {
                 newPicture = GameCatalog.ReadPicture(dialog.FileName);
                 pictureRequest++;
-                PicturePreview.ImageSource = newPicture;
+                SetPicture(newPicture);
                 ResetPicture.IsEnabled = true;
                 ErrorText.Visibility = Visibility.Collapsed;
             }
@@ -180,7 +319,7 @@ namespace GameShelf
             pictureRequest++;
             newPicture = null;
             draft.Picture = null;
-            PicturePreview.ImageSource = defaultPicture;
+            SetPicture(defaultPicture);
             ResetPicture.IsEnabled = false;
         }
 
@@ -193,7 +332,7 @@ namespace GameShelf
                 var image = await SteamLibrary.RefreshArtwork(steamId);
                 if (!IsLoaded || request != pictureRequest) return;
                 newPicture = image;
-                PicturePreview.ImageSource = image;
+                SetPicture(image);
                 ResetPicture.IsEnabled = true;
                 ErrorText.Visibility = Visibility.Collapsed;
             }
@@ -387,6 +526,7 @@ namespace GameShelf
             draft.Name = GameName.Text;
             draft.Aliases = SearchAliases.Text;
             draft.Executable = Executable.Text;
+            draft.TrackingExecutable = TrackingExecutable.Text;
             draft.WebUrl = website ? WebsiteAddress.Text : null;
             SaveProfileFields();
             try

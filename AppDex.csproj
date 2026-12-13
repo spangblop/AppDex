@@ -42,19 +42,23 @@
     <Compile Include="src\Views\LibraryWindow.Panels.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.PlayMenu.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Tools.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.WhatsNew.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Activity.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Developer.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.EasterEgg.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Library\LibraryPreferences.cs" />
+    <Compile Include="src\Library\WhatsNew.cs" />
     <Compile Include="src\Library\LibraryBackup.cs" />
     <Compile Include="src\Windows\AppBuild.cs" />
     <Compile Include="src\Library\PreferenceWriter.cs" />
     <Compile Include="src\Views\Controls\LibraryScrollViewer.cs" />
     <Compile Include="src\Appearance\AppAppearance.cs" />
     <Compile Include="src\Appearance\AppearanceOptions.cs" />
+    <Compile Include="src\Appearance\ArtworkPlacement.cs" />
     <Compile Include="src\Appearance\QuickLaunchAppearance.cs" />
     <Compile Include="src\Appearance\PresetShareCode.cs" />
     <Compile Include="src\Appearance\AppearanceEditor.cs" />
+    <Compile Include="src\Appearance\TileAppearancePreview.cs" />
     <Compile Include="src\Appearance\AppearanceHighlight.cs" />
     <Compile Include="src\Views\LibraryWindow.Appearance.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Sync.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
@@ -64,6 +68,7 @@
     <Compile Include="src\Views\LibraryWindow.Controller.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Appearance\ColorWheel.cs" />
     <Compile Include="src\Views\Controls\TileHover.cs" />
+    <Compile Include="src\Views\Controls\ArtworkBorder.cs" />
     <Compile Include="src\Views\Controls\UiMotion.cs" />
     <Compile Include="src\Views\Controls\ScrollEdgeFades.cs" />
     <Compile Include="src\Views\Controls\LibraryArtworkBackdrop.cs" />
@@ -105,8 +110,7 @@
     <Resource Include="Assets\*.jpg" />
     <Resource Include="Assets\AppDex.ico" />
     <Resource Include="Assets\AppDexMark.png" />
-    <Resource Include="Assets\InstancePreview.png" />
-    <Resource Include="Assets\QuickLaunchPreview.png" />
+    <Resource Include="Assets\WhatsNew\*.png" />
     <Resource Include="Assets\secret_mask.png" />
     <EmbeddedResource Include="Assets\Sounds\*.wav">
       <LogicalName>AppDex.Sounds.%(Filename)%(Extension)</LogicalName>

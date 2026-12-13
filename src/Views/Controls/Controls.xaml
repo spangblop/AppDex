@@ -50,6 +50,58 @@
       </ControlTemplate>
     </Setter.Value></Setter>
   </Style>
+  <Style x:Key="AppearanceChoice" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{DynamicResource AppMuted}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="RadioButton">
+        <Border x:Name="Segment" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+            CornerRadius="{DynamicResource AppControlCorner}" Padding="4,6" Margin="1">
+          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True">
+            <Setter TargetName="Segment" Property="Background" Value="{DynamicResource AppControl}"/>
+            <Setter Property="Foreground" Value="{DynamicResource AppText}"/>
+          </Trigger>
+          <Trigger Property="IsChecked" Value="True">
+            <Setter TargetName="Segment" Property="Background" Value="{DynamicResource AppControl}"/>
+            <Setter TargetName="Segment" Property="BorderBrush" Value="{DynamicResource AppEdge}"/>
+            <Setter Property="Foreground" Value="{DynamicResource AppAccentText}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+          </Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True">
+            <Setter TargetName="Segment" Property="BorderBrush" Value="{DynamicResource AppAccentText}"/>
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+  <Style x:Key="AppearanceNumberBox" TargetType="TextBox" BasedOn="{StaticResource QuickSearchBox}">
+    <Setter Property="Padding" Value="4,2"/>
+    <Setter Property="FontSize" Value="{DynamicResource AppBodySize}"/>
+    <Setter Property="TextAlignment" Value="Center"/>
+    <Setter Property="Foreground" Value="{DynamicResource AppAccentText}"/>
+  </Style>
+  <Style x:Key="AppearanceResizeGrip" TargetType="Thumb">
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="Thumb">
+        <Border x:Name="Grip" CornerRadius="6" Background="{DynamicResource AppAccent}" BorderThickness="1" BorderBrush="{DynamicResource AppPanel}">
+          <Path Data="M1,1 L10,10 M4,10 L10,10 10,4" Stroke="{DynamicResource AppAccentInk}" StrokeThickness="1.6"
+              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+              HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsKeyboardFocused" Value="True">
+            <Setter TargetName="Grip" Property="BorderThickness" Value="2"/>
+            <Setter TargetName="Grip" Property="BorderBrush" Value="{DynamicResource AppText}"/>
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
   <Style x:Key="ActionButton" TargetType="Button">
     <Setter Property="HorizontalContentAlignment" Value="Center"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
