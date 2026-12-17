@@ -1,6 +1,6 @@
 # AppDex
 
-AppDex is a little open-source launcher I made for Windows. I wanted one place to open my games, apps, and websites and see how much time I spend on them.
+A little open-source launcher I made for Windows. I wanted one place to open everything.
 
 ## What can it do?
 
