@@ -28,7 +28,7 @@ These screenshots use a sample library.
 
 ### Quick Launch
 
-Open your favorite games with Alt+X, or change the shortcut and layout to suit you.
+Open a customizable list of anything with Alt+X, change the shortcut and layout to suit you.
 
 ![AppDex Quick Launch with a custom tiled layout](docs/screenshots/quick-launch.png)
 
