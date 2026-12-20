@@ -56,7 +56,7 @@ You can also set custom launch hotkeys for individual games.
 
 There are also four experimental library layouts in Developer settings if you feel like trying something different.
 
-## See what you've been playing
+## See play history
 
 Track playtime, launch counts and individual sessions, including which modded profiles you've played. Browse your activity, export your session history as a CSV, or take a look at your year in gaming.
 
