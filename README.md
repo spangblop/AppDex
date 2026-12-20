@@ -57,7 +57,7 @@ Track playtime, launch counts and individual sessions, including which modded pr
 
 ![Activity panel with example playtime and modded session history](docs/screenshots/activity.png)
 
-## A few other handy things
+## Other things
 
 - Automatically sync installed Steam and Epic Games titles.
 - Let the dice button pick something to play, with an option to exclude games from the draw.
