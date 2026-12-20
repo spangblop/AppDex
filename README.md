@@ -25,12 +25,7 @@ Keep vanilla and modded setups on the same game's tile. Pick your profile when y
 
 ![Minecraft Java Edition instance picker with vanilla and modpack options](docs/screenshots/modded-profile.png)
 
-AppDex now shows what's happening while a modpack starts, even when a launcher needs a little time to open. Some profiles require a one-time setup in their mod manager. CurseForge may open briefly to start Minecraft.
-
-![Modded launch progress while waiting for CurseForge](docs/screenshots/modded-launch.png)
-
-<details>
-<summary>See what importing modpacks looks like</summary>
+Import profiles
 
 ![CurseForge profile browser showing launch-ready instances and setup requirements](docs/screenshots/modded-import.png)
 
