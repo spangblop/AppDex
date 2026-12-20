@@ -9,7 +9,7 @@
   <a href="#make-it-yours">Fully customizable</a>
 </p>
 
-I made AppDex because I wanted to open any of my games without having to have a bunch of different launchers open. This app allows you to link Steam and Epic Games libraries into one place with support for modded builds of those games from Thunderstore, Modrinth and CurseForge. You can add a game to it yourself or simply detect any open instances as a game. Any feedback is appreciated.
+I made AppDex because I wanted to open any of my games without having to have a bunch of different launchers open. This app allows you to link Steam and Epic Games libraries into one place with support for modded builds of those games from Thunderstore, Modrinth and CurseForge. You can add a game (0r even a website) to it yourself or simply detect any open instances as a game. Any feedback is appreciated.
 
 ![AppDex 1.2.0 library with game artwork, pinned games and modded instances](docs/screenshots/library.png)
 
