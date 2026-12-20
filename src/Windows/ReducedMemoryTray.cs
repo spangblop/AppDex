@@ -38,6 +38,8 @@ namespace GameShelf
         private string trackingError;
         private long lastSave;
         private long lastSample;
+        private int ticksUntilSync;
+        private bool scanningActivity;
         private Process window;
         private bool stopping;
         private bool syncSteam, syncEpic;
@@ -131,6 +133,7 @@ namespace GameShelf
             string unavailable = hotkeys.Refresh(catalog.Games);
             if (unavailable != null) Notify(unavailable);
             Record(false);
+            ticksUntilSync = 0;
             timer.Interval = 3000;
             timer.Start();
         }
@@ -195,8 +198,12 @@ namespace GameShelf
         {
             if (window == null)
             {
-                Record(false);
-                PollLibrarySync();
+                Record(false, background: true);
+                if (ticksUntilSync-- <= 0)
+                {
+                    PollLibrarySync();
+                    ticksUntilSync = 4; // Check stores every 15 seconds, independently of playtime.
+                }
             }
             else
             {
@@ -258,8 +265,10 @@ namespace GameShelf
             Forms.Application.ExitThread();
         }
 
-        private void Record(bool flush, bool useRecentSample = false)
+        private async void Record(bool flush, bool useRecentSample = false, bool background = false)
         {
+            if (background && scanningActivity) return;
+            var target = catalog;
             try
             {
                 if (activity == null)
@@ -271,7 +280,15 @@ namespace GameShelf
                 if (!useRecentSample || lastSample == 0)
                 {
                     PollingDiagnostics.Record(PollSource.TrayPlaytime, activityHandoff);
-                    lastSample = activity.ObserveLibrary(catalog.Games, session, out changed);
+                    ActivityBook.ProcessScan scan = null;
+                    if (background)
+                    {
+                        scanningActivity = true;
+                        scan = new ActivityBook.ProcessScan(target.Games);
+                        await Task.Run(() => scan.Read(session));
+                        if (target != catalog || !scan.IsCurrent(target.Games)) return;
+                    }
+                    lastSample = activity.ObserveLibrary(catalog.Games, session, out changed, scan);
                 }
                 long now = lastSample;
                 if (flush || changed || now - lastSave >= TimeSpan.FromSeconds(30).Ticks)
@@ -284,9 +301,11 @@ namespace GameShelf
             }
             catch (Exception error)
             {
+                if (target != catalog) return;
                 if (trackingError != error.Message) Notify("Couldn't update app activity. " + error.Message);
                 trackingError = error.Message;
             }
+            finally { if (background) scanningActivity = false; }
         }
 
         internal static long TakeActivityHandoff(MemoryMappedViewAccessor handoff)
@@ -298,6 +317,6 @@ namespace GameShelf
 
         internal static long ReadLastTrayWorkingSet(MemoryMappedViewAccessor handoff) => handoff.ReadInt64(TrayWorkingSetOffset);
 
-        private void Notify(string message) => tray.ShowBalloonTip(4500, AppBuild.Name, message, Forms.ToolTipIcon.Warning);
+        private void Notify(string message) => AppError.ShowTray(message, tray);
     }
 }

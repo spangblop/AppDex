@@ -54,7 +54,7 @@ namespace GameShelf
             var all = Games.ToDictionary(g => g.Id);
             preferences.Sync(all.Keys);
             foreach (var game in all.Values)
-                game.SetPreferredInstance(preferences.SelectedInstances.TryGetValue(game.Id, out string id) ? id : null);
+                game.SetPreferredInstance(PreferredInstance(game)?.InstanceId);
             libraryNeedsRender = true;
             if (keepLibraryWarm)
             {
@@ -153,15 +153,15 @@ namespace GameShelf
                 else HoverBackdrop.ShowArtwork(customCornerArtwork, 0, 1);
                 if (libraryNeedsRender) RenderLibrary();
                 else RefreshIdleArtwork();
-                LibraryScroll.ScrollToVerticalOffset(hiddenLibraryOffset);
-                PinnedScroll.ScrollToVerticalOffset(hiddenPinnedOffset);
+                if (IsCinematic) { LibraryScroll.ScrollToHorizontalOffset(hiddenLibraryOffset); PinnedScroll.ScrollToHorizontalOffset(hiddenPinnedOffset); }
+                else { LibraryScroll.ScrollToVerticalOffset(hiddenLibraryOffset); PinnedScroll.ScrollToVerticalOffset(hiddenPinnedOffset); }
                 QueueWhatsNew();
                 return;
             }
 
             libraryWasHidden = true;
-            hiddenLibraryOffset = LibraryScroll.VerticalOffset;
-            hiddenPinnedOffset = PinnedScroll.VerticalOffset;
+            hiddenLibraryOffset = IsCinematic ? LibraryScroll.HorizontalOffset : LibraryScroll.VerticalOffset;
+            hiddenPinnedOffset = IsCinematic ? PinnedScroll.HorizontalOffset : PinnedScroll.VerticalOffset;
             EndTileDrag(false);
             ClearArtworkHover();
             CloseTilePlayMenu();
@@ -173,6 +173,7 @@ namespace GameShelf
             customCornerArtwork = null;
             libraryNeedsRender = true;
             ClearTiles();
+            ClearModdedInstanceTile();
             Pinned.Children.Clear();
             foreach (Game game in Games) game.ReleaseArtwork();
             AppAppearance.SetWallpaper(preferences.Appearance, false);
@@ -197,6 +198,8 @@ namespace GameShelf
             var matching = new HashSet<string>(scope.Where(game => (source == null || game.Source == source) && game.Matches(terms))
                 .Select(game => game.Id));
             ClearTiles();
+            if (!ExperimentalLayout && group == null && all.Count > 0) AddModdedInstanceTile();
+            else ClearModdedInstanceTile();
             int shown = matching.Count;
             if (group != null)
             {
@@ -248,16 +251,21 @@ namespace GameShelf
                 FontSize = 19, Margin = new Thickness(4, 19, 0, 0), TextWrapping = TextWrapping.Wrap });
             int count = group == null ? all.Count + (hasEasterEgg ? 1 : 0) : group.Apps.Count;
             CountText.Text = shown == count ? AppCount(count) : shown + " of " + AppCount(count);
-            ViewTitle.Text = group == null ? "Library" : group.Name;
+            ViewTitle.Text = group == null ? (IsEditorial ? "Your library" : "Library") : group.Name;
+            LibraryTitleRow.Visibility = (IsCinematic || IsWorkshop) && group == null ? Visibility.Collapsed : Visibility.Visible;
+            WorkshopHeader.Visibility = IsWorkshop && shown > 0 ? Visibility.Visible : Visibility.Collapsed;
             BackToLibrary.Visibility = group == null ? Visibility.Collapsed : Visibility.Visible;
-            Status.Text = catalog.LoadError ?? (showSyncIntro ? "" : preferences.Sort == 2
+            if (catalog.LoadError != null) AppError.Write(Status, catalog.LoadError);
+            else if (preferences.LoadError != null) AppError.Write(Status, preferences.LoadError);
+            else Status.Text = massEditMode ? BulkRemoveHint : showSyncIntro ? "" : preferences.Sort == 2
                 ? group == null ? "Drop in the center to group apps. Drop at an edge to reorder."
                     : "Drag to reorder apps in this group."
-                : "Right-click an app to open its options.");
+                : "Right-click an app to open its options.";
             SearchHint.Text = group == null ? "Search apps" : "Search this group";
             SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             ResizeLibrary();
             RefreshIdleArtwork();
+            RefreshLayoutDetails(force: true);
         }
 
         private static string AppCount(int count) { return count + (count == 1 ? " app" : " apps"); }
@@ -273,11 +281,11 @@ namespace GameShelf
             if (activeGroupId == null)
             {
                 libraryQuery = SearchBox.Text;
-                libraryOffset = LibraryScroll.VerticalOffset;
+                libraryOffset = IsCinematic ? LibraryScroll.HorizontalOffset : LibraryScroll.VerticalOffset;
             }
             activeGroupId = group.Id;
             SetLibraryControls("", 0);
-            LibraryScroll.ScrollToTop();
+            if (IsCinematic) LibraryScroll.ScrollToHorizontalOffset(0); else LibraryScroll.ScrollToTop();
             RenderLibrary();
             AnimateView(12);
             BackToLibrary.Focus();
@@ -294,7 +302,7 @@ namespace GameShelf
             if (activeGroupId == null) return;
             RestoreLibraryScope();
             RenderLibrary();
-            LibraryScroll.ScrollToVerticalOffset(libraryOffset);
+            if (IsCinematic) LibraryScroll.ScrollToHorizontalOffset(libraryOffset); else LibraryScroll.ScrollToVerticalOffset(libraryOffset);
             AnimateView(-12);
             LibraryHome.Focus();
         }
@@ -324,6 +332,8 @@ namespace GameShelf
                 var button = SmallButton(app.Name);
                 button.DataContext = app;
                 button.Margin = new Thickness(0, 0, 0, 7);
+                if (IsCinematic) { button.Width = 43; button.Margin = new Thickness(0, 0, 7, 0); }
+                if (IsEditorial) { button.Background = Brushes.Transparent; button.BorderBrush = Brushes.Transparent; }
                 button.Padding = new Thickness(0);
                 button.SetResourceReference(HeightProperty, "AppPinnedTileHeight");
                 button.RenderTransform = new TranslateTransform();
@@ -342,13 +352,17 @@ namespace GameShelf
                 var spinner = new LaunchSpinner {
                     Style = (Style)FindResource("TileLaunchSpinner"), Margin = new Thickness(0, 0, 5, 0)
                 };
-                var caption = new DockPanel { Children = { spinner, label } };
-                DockPanel.SetDock(spinner, Dock.Right);
                 shade.SetResourceReference(VisibilityProperty, "AppPinnedLabelVisibility");
                 var tint = new Border();
                 tint.SetResourceReference(StyleProperty, "MissingExecutableTint");
-                var face = new Grid { ClipToBounds = true, Children = { artwork, shade, caption, tint } };
-                button.Content = new Grid { Children = { face, new TileLaunchCue() } };
+                if (ExperimentalLayout) button.Content = ExperimentalPinFace(artwork, label, spinner, tint);
+                else
+                {
+                    var caption = new DockPanel { Children = { spinner, label } };
+                    DockPanel.SetDock(spinner, Dock.Right);
+                    var face = new Grid { ClipToBounds = true, Children = { artwork, shade, caption, tint } };
+                    button.Content = new Grid { Children = { face, new TileLaunchCue() } };
+                }
                 button.Click += delegate { Launch(app, button); };
                 RegisterDragTarget(button, app.Id);
                 AttachGameHover(button, app);
@@ -364,7 +378,7 @@ namespace GameShelf
                 var hint = new TextBlock { Text = "Drag an app here or right-click it to pin it.", FontSize = 12, TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(6, 1, 0, 0) };
                 hint.SetResourceReference(ForegroundProperty, "AppMuted");
-                hint.SetResourceReference(VisibilityProperty, "AppPinnedLabelVisibility");
+                if (!IsCinematic) hint.SetResourceReference(VisibilityProperty, "AppPinnedLabelVisibility");
                 Pinned.Children.Add(hint);
             }
         }
@@ -378,13 +392,30 @@ namespace GameShelf
         {
             var appearance = preferences.Appearance;
             var button = new Button { DataContext = app,
-                Style = (Style)FindResource(AppAppearance.Card(appearance.Layout)), Tag = AppAppearance.LayoutTag(appearance.Layout) };
+                Style = (Style)FindResource(IsWorkshop ? "WorkshopRowButton" : IsCinematic ? "CinematicPosterButton" : AppAppearance.Card(appearance.Layout)), Tag = AppAppearance.LayoutTag(appearance.Layout) };
+            if (IsEditorial && appearance.Layout == 1) button.Tag = "Editorial";
+            else if (IsPlayground && appearance.Layout == 0) button.Tag = "Playground";
             button.SetBinding(ToolTipProperty, new System.Windows.Data.Binding("AccessibleName"));
-            button.Click += Play;
+            if (IsWorkshop || IsCinematic)
+            {
+                button.Click += WorkshopRowClick;
+                button.MouseDoubleClick += delegate(object sender, MouseButtonEventArgs e)
+                {
+                    if (ReferenceEquals(e.Source, button)) { e.Handled = true; Launch(app, button); }
+                };
+                button.GotKeyboardFocus += delegate { SelectInspectorGame(app); };
+                button.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
+                {
+                    if (e.Key == Key.Enter && ReferenceEquals(e.OriginalSource, button)) { e.Handled = true; Launch(app, button); }
+                };
+            }
+            else button.Click += Play;
+            if (IsPlayground) button.MouseEnter += delegate { if (tileDrag == null) SelectInspectorGame(app); };
             TileHover.Attach(button, appearance);
             AttachGameHover(button, app);
             AttachOptions(button, () => AppOptions(app));
             RegisterTile(app.Id, button);
+            if (massEditMode) ConfigureMassEditTile(button, app);
         }
 
         private void AttachGameHover(Button tile, Game game)
@@ -446,7 +477,7 @@ namespace GameShelf
             HoverBackdrop.ClearArtwork();
         }
 
-        private bool CanShowAutomaticArtwork => libraryVisible && !preferences.DisableHoverArtwork &&
+        private bool CanShowAutomaticArtwork => libraryVisible && !ExperimentalLayout && !preferences.DisableHoverArtwork &&
             customCornerArtwork == null && preferences.Appearance.ArtworkOpacity > 0;
 
         private bool CanShowIdleArtwork => CanShowAutomaticArtwork && artworkHoverTile == null && tileDrag == null &&
@@ -508,7 +539,7 @@ namespace GameShelf
 
         private void RegisterTile(string id, Button tile)
         {
-            tile.Margin = new Thickness(0, 0, preferences.Appearance.Gap, preferences.Appearance.Gap);
+            tile.Margin = new Thickness(0, 0, IsWorkshop ? 0 : preferences.Appearance.Gap, preferences.Appearance.Gap);
             tile.RenderTransform = new TranslateTransform();
             tiles.Add(id, tile);
             visible.Add(tile);
@@ -532,6 +563,8 @@ namespace GameShelf
             };
             items.InsertRange(1, app.Settings.LaunchProfiles.Select(profile =>
                 new MenuChoice("Play " + profile.Name, () => PlayInstance(app, profile, null, rememberInstance: true))));
+            if (app.Settings.LaunchProfiles.Any())
+                items.Insert(1, new MenuChoice("Choose instance…", () => OpenInstanceChooser(app)));
             if (preferences.Sort == 2 && preferences.GroupOf(app.Id) != null)
                 items.Add(new MenuChoice("Move to library", () => { preferences.Ungroup(app.Id); CommitPreferences(); }));
             if (!app.IsWebsite) items.Add(new MenuChoice(preferences.DiceBlacklist.Contains(app.Id) ? "Include in dice rolls" : "Exclude from dice rolls",
@@ -587,7 +620,7 @@ namespace GameShelf
             remove.Click += delegate
             {
                 try { catalog.Remove(app); ClosePanel(); AfterRemoval(app); }
-                catch (Exception error) { question.Text = "Couldn't remove the app. " + error.Message; }
+                catch (Exception error) { AppError.Write(question, "Couldn't remove the app. " + error.Message); }
             };
             ShowPanel("Remove app", layout);
             keep.Focus();
@@ -597,7 +630,7 @@ namespace GameShelf
 
         private void AfterRemoval(Game app)
         {
-            FinishLaunch(app);
+            CancelPendingLaunch(app);
             lastClick.Remove(app);
             CommitPreferences();
             Announce("Removed " + app.Name + " from the library.");
@@ -610,31 +643,38 @@ namespace GameShelf
             if (available > 0)
             {
                 var options = preferences.Appearance;
-                bool right = options.Sidebar == 1;
+                bool right = !IsCinematic && options.Sidebar == 1;
                 if (!NarrowPinnedRail) expandPinsInNarrowWindow = false;
-                bool compact = preferences.PinnedSidebarCollapsed || (NarrowPinnedRail && !expandPinsInNarrowWindow);
+                bool compact = IsCinematic || preferences.PinnedSidebarCollapsed || (NarrowPinnedRail && !expandPinsInNarrowWindow);
                 UpdatePinnedRail(compact, right, options);
-                double rail = options.Sidebar == 2 ? 0 : compact ? 60 : Math.Min(options.SidebarWidth, Math.Max(86, available * .32));
+                double rail = IsCinematic || options.Sidebar == 2 ? 0 : compact ? (IsPlayground ? 74 : 60) :
+                    Math.Min(IsPlayground ? Math.Max(155, options.SidebarWidth) : options.SidebarWidth, Math.Max(86, available * .32));
                 SidebarColumn.Width = right ? new GridLength(1, GridUnitType.Star) : new GridLength(rail);
                 LibraryColumn.Width = right ? new GridLength(rail) : new GridLength(1, GridUnitType.Star);
                 Grid.SetColumn(PinnedRail, right ? 1 : 0);
                 Grid.SetColumn(LibraryArea, right ? 0 : 1);
+                Grid.SetColumn(PlaygroundLibraryBackdrop, right ? 0 : 1);
                 PinnedRail.Visibility = rail == 0 ? Visibility.Collapsed : Visibility.Visible;
                 PinnedRail.Margin = right ? new Thickness(0, 9, 10, 9) : new Thickness(10, 9, 0, 9);
-                double workspace = Math.Max(75, available - rail - 32);
-                SearchField.Width = Math.Min(options.SearchWidth, workspace);
+                double inspector = ResizeLayoutInspector(available, rail);
+                double workspace = Math.Max(75, available - rail - inspector - 32);
+                ArrangeExperimentalControls(available, workspace);
+                PlaceModdedInstanceTile(compact, rail, workspace);
+                ResizeCinematicSurface(available);
                 SortPicker.MinWidth = Math.Min(141, workspace);
-                AppTitle.FontSize = available >= 320 ? options.HeadingSize - 2 : Math.Min(19, options.HeadingSize - 2);
+                double titleSize = ExperimentalLayout ? Math.Min(26, options.HeadingSize - 2) : options.HeadingSize - 2;
+                AppTitle.FontSize = available >= 320 ? titleSize : Math.Min(19, titleSize);
                 AppMark.Visibility = available >= 265 ? Visibility.Visible : Visibility.Collapsed;
                 TotalPlaytimeLabel.Text = available >= 295 ? "Total playtime" : "Playtime";
                 CountText.Visibility = workspace >= 255 ? Visibility.Visible : Visibility.Collapsed;
+                if (IsEditorial) ViewTitle.FontSize = workspace >= 800 ? Math.Min(62, options.HeadingSize * 1.5) : Math.Min(42, options.HeadingSize);
                 ResizeDrawer(available);
             }
             ResizeTiles();
         }
 
         private bool NarrowPinnedRail => ClientArea.ActualWidth > 0 && ClientArea.ActualWidth < 840;
-        private double PinnedTileHeight => pinnedRailCompact ? 37 : preferences.Appearance.PinHeight;
+        private double PinnedTileHeight => IsCinematic ? 37 : pinnedRailCompact ? (IsPlayground ? 55 : 37) : preferences.Appearance.PinHeight;
 
         private void TogglePinnedRail(object sender, RoutedEventArgs e)
         {
@@ -671,13 +711,21 @@ namespace GameShelf
             double viewport = LibraryScroll.ViewportWidth > 0 ? LibraryScroll.ViewportWidth : 350;
             double width = Math.Max(40, viewport - Covers.Margin.Left - Covers.Margin.Right - 2);
             var appearance = preferences.Appearance;
+            if (IsWorkshop) { ResizeWorkshopRows(width); return; }
+            if (IsCinematic) { ResizeCinematicShelf(width); return; }
+            if (IsEditorial && preferences.Sort != 2 && ActiveGroup == null && width >= 800 && visible.Count >= 3)
+            {
+                ResizeEditorialGallery(width); return;
+            }
             bool automatic = appearance.Columns == 0;
             double preferred = Math.Min(appearance.TileShapeWidth, appearance.MaximumWidth) * tileScaleFactor;
             double limit = appearance.MaximumWidth * tileScaleFactor;
             // Leave one DIP per column for layout rounding on scaled displays.
             double spacing = appearance.Gap + 1;
             int columns;
-            if (!automatic)
+            if (IsPlayground && automatic)
+                columns = width >= 1360 ? 5 : width >= 760 ? 4 : width >= 550 ? 3 : width >= 330 ? 2 : 1;
+            else if (!automatic)
             {
                 columns = Math.Min(appearance.Columns, Math.Max(1, (int)(width / (90 + spacing))));
             }
@@ -697,14 +745,16 @@ namespace GameShelf
             double tileWidth = Math.Floor(Math.Max(32, Math.Min(width / columns - spacing, limit)));
             double tileHeight = appearance.Height * tileWidth / appearance.TileShapeWidth;
             double rowWidth = Math.Min(width, columns * (tileWidth + spacing));
+            bool wideFirst = IsEditorial && preferences.Sort != 2 && ActiveGroup == null && columns >= 3 && visible.Count >= 3;
+            double firstWidth = wideFirst ? tileWidth * 2 + spacing : tileWidth;
             if (tileDrag != null && visible.Count > 0 &&
-                (visible[0].Width != tileWidth || visible[0].Height != tileHeight || Covers.Width != rowWidth)) EndTileDrag(false);
+                (visible[0].Width != firstWidth || visible[0].Height != tileHeight || Covers.Width != rowWidth)) EndTileDrag(false);
             Covers.HorizontalAlignment = HorizontalAlignment.Center;
             Covers.Width = rowWidth;
-            foreach (Button tile in visible)
+            for (int i = 0; i < visible.Count; i++)
             {
-                tile.Width = tileWidth;
-                tile.Height = tileHeight;
+                visible[i].Width = i == 0 ? firstWidth : tileWidth;
+                visible[i].Height = tileHeight;
             }
             if (easterEggTile != null)
             {

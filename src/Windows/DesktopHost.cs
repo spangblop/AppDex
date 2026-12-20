@@ -39,6 +39,7 @@ namespace GameShelf
             bool atSignIn = args.Contains(StartupRegistration.Argument, StringComparer.OrdinalIgnoreCase);
             string name = @"Local\" + AppBuild.Name + "-" + WindowsIdentity.GetCurrent().User.Value;
             bool first;
+            bool restartAfterReset = false;
             using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, name + "-open"))
             using (var instance = new Mutex(true, name, out first))
             {
@@ -47,17 +48,46 @@ namespace GameShelf
                     if (!atSignIn) signal.Set();
                     return;
                 }
+                try { ApplyPendingDataReset(); }
+                catch (Exception error)
+                {
+                    AppError.ShowDialog("Couldn't reset app data. " + error.Message, AppBuild.Name);
+                    return;
+                }
                 try { LibraryBackup.ApplyPending(AppBuild.DataDirectory); }
                 catch (Exception error)
                 {
-                    MessageBox.Show("Couldn't restore the AppDex backup. " + error.Message, AppBuild.Name);
+                    AppError.ShowDialog("Couldn't restore the AppDex backup. " + error.Message, AppBuild.Name);
                     if (!Directory.Exists(AppBuild.DataDirectory)) return;
                 }
                 var preferences = LibraryPreferences.Load(Path.Combine(AppBuild.DataDirectory, "preferences.json"));
                 if (preferences.ReducedTrayMemory && !AppBuild.IsPreview)
                     ReducedMemoryTray.Run(signal, atSignIn, preferences, AppBuild.DataDirectory);
                 else RunStandalone(signal, atSignIn);
+                try { restartAfterReset = ApplyPendingDataReset(); }
+                catch (Exception error) { AppError.ShowDialog("Couldn't reset app data. " + error.Message, AppBuild.Name); }
+                instance.ReleaseMutex();
             }
+            if (restartAfterReset)
+            {
+                try { using (Process.Start(new ProcessStartInfo(typeof(DesktopHost).Assembly.Location) { UseShellExecute = true })) { } }
+                catch (Exception error) { AppError.ShowDialog("App data was reset. Reopen AppDex manually. " + error.Message, AppBuild.Name); }
+            }
+        }
+
+        private static bool ApplyPendingDataReset()
+        {
+            if (!AppDataReset.ApplyPending(AppBuild.DataDirectory)) return false;
+            try
+            {
+                var startup = new StartupRegistration(Environment.GetFolderPath(Environment.SpecialFolder.Startup), typeof(DesktopHost).Assembly.Location);
+                if (startup.IsRegistered()) startup.SetRegistered(false);
+            }
+            catch (Exception error)
+            {
+                AppError.ShowDialog("App data was reset, but couldn't reset the startup shortcut. " + error.Message, AppBuild.Name);
+            }
+            return true;
         }
         private static void RunStandalone(WaitHandle signal, bool atSignIn)
         {
@@ -135,7 +165,7 @@ namespace GameShelf
                     quickLaunch?.Close();
                     QueueQuickLaunchPreload();
                 };
-                window.HiddenLaunchError += message => tray.ShowBalloonTip(4500, AppBuild.Name, message, Forms.ToolTipIcon.Warning);
+                window.HiddenLaunchError += message => AppError.ShowTray(message, tray);
                 tray.MouseClick += delegate(object sender, Forms.MouseEventArgs e)
                 {
                     if (e.Button == Forms.MouseButtons.Left) ShowLibrary();
@@ -155,7 +185,7 @@ namespace GameShelf
                 }, null, Timeout.Infinite, false);
                 timer.Tick += delegate
                 {
-                    Record(false);
+                    Record(false, background: true);
                     if (reducedMemoryRequest != null && !exiting && !window.IsVisible && quickLaunch == null &&
                         !window.HasPendingLaunch && !window.HasBackupOperation)
                     {
@@ -166,7 +196,11 @@ namespace GameShelf
                 app.Exit += delegate
                 {
                     timer.Stop();
-                    window.FlushPreferences();
+                    try { window.FlushPreferences(); }
+                    catch (Exception error)
+                    {
+                        AppError.ShowExitDialog("Couldn't save the latest settings. " + error.Message, AppBuild.Name);
+                    }
                     Record(true);
                     waiter.Unregister(null);
                     tray.Visible = false;
@@ -176,7 +210,7 @@ namespace GameShelf
                 else Record(false);
                 refreshShortcuts();
                 if (window.QuickLaunchModifiers != 0 && !hotkeys.QuickLaunchRegistered)
-                    window.Announce(hotkeys.QuickLaunchLabel + " is unavailable. Use Quick launch from the AppDex tray menu.");
+                    window.AnnounceError(hotkeys.QuickLaunchLabel + " is unavailable. Use Quick launch from the AppDex tray menu.");
                 timer.Start();
                 app.MainWindow = window;
                 if (keepQuickLaunchWarm)
@@ -193,7 +227,7 @@ namespace GameShelf
                         string gameId = Encoding.UTF8.GetString(Convert.FromBase64String(reducedMemoryRequest[1]));
                         var game = window.Games.FirstOrDefault(item => item.Id == gameId);
                         if (game != null)
-                            LaunchProfileFromShortcut(game, profileIndex < 0 ? null : game.Settings.LaunchProfiles.ElementAtOrDefault(profileIndex));
+                            LaunchProfileFromShortcut(game, profileIndex < 0 ? window.PreferredInstance(game) : game.Settings.LaunchProfiles.ElementAtOrDefault(profileIndex));
                     }
                 }
                 else if (!atSignIn || !window.StartupInTray) window.Show();
@@ -240,7 +274,9 @@ namespace GameShelf
 
         private void CreateQuickLaunch(bool prewarm)
         {
-            quickLaunch = new QuickLaunchWindow(window.Games, game => LaunchProfileFromShortcut(game, window.PreferredInstance(game)), ShowLibrary,
+            quickLaunch = new QuickLaunchWindow(window.Games, LaunchProfileFromShortcut, window.CancelPendingLaunch, window.PreferredInstance,
+                window.ShouldAskQuickLaunchInstance, window.SetAskQuickLaunchInstance,
+                window.DefaultInstanceId, window.SetDefaultInstance, window.InstanceBadgeLabel, ShowLibrary,
                 ShowQuickLaunchCustomization, window.QuickLaunchLook,
                 game => Task.Run(() => GameProcesses.RequestClose(game, session)));
             quickLaunch.Closed += delegate
@@ -278,7 +314,7 @@ namespace GameShelf
             return !exiting && GameProcesses.BringForward(target);
         }
 
-        private void LaunchFromShortcut(Game game) => LaunchProfileFromShortcut(game, null);
+        private void LaunchFromShortcut(Game game) => LaunchProfileFromShortcut(game, window.PreferredInstance(game));
 
         private void LaunchProfileFromShortcut(Game game, LaunchProfile profile)
         {
@@ -288,11 +324,24 @@ namespace GameShelf
             window.LaunchFromShortcutProfile(game, profile);
         }
 
-        private void Record(bool flush)
+        private bool scanningActivity;
+        private int sampleRevision;
+
+        private async void Record(bool flush, bool background = false)
         {
+            if (background && scanningActivity) return;
+            int revision = sampleRevision;
             try
             {
-                long now = SampleActivity(out bool changed);
+                ActivityBook.ProcessScan scan = null;
+                if (background)
+                {
+                    scanningActivity = true;
+                    scan = new ActivityBook.ProcessScan(window.Games);
+                    await Task.Run(() => scan.Read(session));
+                    if (exiting || revision != sampleRevision || !scan.IsCurrent(window.Games)) return;
+                }
+                long now = SampleActivity(out bool changed, scan);
                 if (!exiting) window.ShowActivity(book);
                 if (flush || changed || now - lastSave >= TimeSpan.FromSeconds(30).Ticks)
                 {
@@ -305,16 +354,19 @@ namespace GameShelf
             }
             catch (Exception error)
             {
-                if (error.Message != trackingError) window.Announce("Couldn't update app activity. " + error.Message);
+                if (background && exiting) return;
+                if (error.Message != trackingError) window.AnnounceError("Couldn't update app activity. " + error.Message);
                 trackingError = error.Message;
             }
+            finally { if (background) scanningActivity = false; }
         }
 
-        private long SampleActivity(out bool changed)
+        private long SampleActivity(out bool changed, ActivityBook.ProcessScan scan = null)
         {
+            sampleRevision++;
             LoadActivityBook();
             PollingDiagnostics.Record(PollSource.Playtime);
-            return book.ObserveLibrary(window.Games, session, out changed);
+            return book.ObserveLibrary(window.Games, session, out changed, scan);
         }
 
         private void LoadActivityBook()
@@ -334,7 +386,7 @@ namespace GameShelf
             catch (Exception error)
             {
                 trackingError = error.Message;
-                window.Announce("Couldn't load app activity. " + error.Message);
+                window.AnnounceError("Couldn't load app activity. " + error.Message);
             }
         }
 
@@ -355,7 +407,7 @@ namespace GameShelf
                 book.Save(file);
                 window.ShowActivity(book);
             }
-            catch (Exception error) { window.Announce("Couldn't record website launch. " + error.Message); }
+            catch (Exception error) { window.AnnounceError("Couldn't record website launch. " + error.Message); }
         }
     }
 }

@@ -34,15 +34,22 @@ namespace GameShelf
         private DoubleAnimation Motion(double from, double to, int milliseconds) =>
             UiMotion.Ease(from, to, milliseconds, preferences.Appearance.Motion);
 
-        private void ShowErrorToast(string message)
+        private void ShowErrorToast(string message) => ShowToast(message, error: true);
+
+        private void ShowInfoToast(string message) => ShowToast(message, error: false);
+
+        private void ShowToast(string message, bool error)
         {
             int version = ++launchNoticeVersion;
             LaunchNotice.BeginAnimation(OpacityProperty, null);
+            LaunchNotice.SetResourceReference(Border.BorderBrushProperty, error ? "AppDanger" : "AppAccent");
+            LaunchNoticeErrorArtwork.Visibility = error ? Visibility.Visible : Visibility.Collapsed;
+            LaunchNoticeSuccess.Visibility = error ? Visibility.Collapsed : Visibility.Visible;
             LaunchNoticeText.Text = message;
             LaunchNotice.Opacity = 1;
             LaunchNotice.Visibility = Visibility.Visible;
             var fade = Motion(1, 0, 420);
-            fade.BeginTime = TimeSpan.FromSeconds(4);
+            fade.BeginTime = TimeSpan.FromSeconds(error ? 4 : 6);
             fade.Completed += delegate
             {
                 if (version != launchNoticeVersion) return;
@@ -101,6 +108,7 @@ namespace GameShelf
         private void ClosePanel()
         {
             if (!panelOpen) return;
+            ClearModdedProviderSelection();
             HighlightAppearance(AppearanceTarget.None);
             var settings = DrawerContent.Content as SettingsPane;
             if (settings != null) settings.CommitAppearance();
@@ -310,15 +318,17 @@ namespace GameShelf
 
         private void ShowImportMenu(object sender, RoutedEventArgs e)
         {
-            ShowMenu((FrameworkElement)sender, null, true,
-                new MenuChoice("Import Steam library", () => OpenImport("Steam")),
-                new MenuChoice("Import Epic Games library", () => OpenImport("Epic")));
+            var choices = new System.Collections.Generic.List<MenuChoice>();
+            if (!preferences.SyncSteam) choices.Add(new MenuChoice("Import Steam library", () => OpenImport("Steam")));
+            if (!preferences.SyncEpic) choices.Add(new MenuChoice("Import Epic Games library", () => OpenImport("Epic")));
+            if (choices.Count != 0) ShowMenu((FrameworkElement)sender, null, true, choices.ToArray());
         }
 
         private void ShowAddMenu(object sender, RoutedEventArgs e)
         {
             ShowMenu((FrameworkElement)sender, null, true,
                 new MenuChoice("Add app manually", () => Edit(null)),
+                new MenuChoice("Add modded instance", OpenModdedProviderPicker),
                 new MenuChoice("Add website", () => EditProfile(null, null, false, addWebsite: true)),
                 new MenuChoice("Scan open apps", () => OpenImport("Running")));
         }

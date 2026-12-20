@@ -10,7 +10,7 @@ namespace GameShelf
     {
         private readonly DispatcherTimer librarySync = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromSeconds(5)
+            Interval = TimeSpan.FromSeconds(10)
         };
         private readonly HashSet<string> syncingStores = new HashSet<string>();
         private readonly Dictionary<string, string> syncErrors = new Dictionary<string, string>();
@@ -23,14 +23,18 @@ namespace GameShelf
             preferences.SyncSteam = preferences.SyncEpic = enable;
             QueuePreferences();
             UpdateLibrarySync();
+            if (enable) OfferModdedLibrarySync();
         }
 
         private void RefreshEmptyLibrarySync()
         {
-            bool enabled = preferences.SyncSteam && preferences.SyncEpic;
-            EmptyLibrarySync.Content = enabled ? "Turn off library sync" : "Turn on library sync";
-            EmptyLibraryStatus.Text = enabled ? "Sync is on. Installed games will appear here when AppDex finds them."
-                : "Only games installed on this PC appear in AppDex.";
+            bool both = preferences.SyncSteam && preferences.SyncEpic;
+            bool one = preferences.SyncSteam != preferences.SyncEpic;
+            EmptyLibrarySync.Content = both ? "Turn off library sync" : !one ? "Turn on library sync" :
+                preferences.SyncSteam ? "Also sync Epic Games" : "Also sync Steam";
+            EmptyLibraryStatus.Text = both ? "Steam and Epic Games sync is on. Installed games will appear here." :
+                one ? (preferences.SyncSteam ? "Steam" : "Epic Games") + " sync is on. Manage each store in Settings." :
+                "You can also add apps and websites manually.";
         }
 
         private void InitializeLibrarySync()
@@ -38,10 +42,14 @@ namespace GameShelf
             librarySync.Tick += delegate { PollLibrarySync(); };
             Closed += delegate { librarySync.Stop(); syncRevision++; };
             UpdateLibrarySync();
+            if (!preferences.SyncSteam && catalog.NeedsSteamNameRepair && !AppBuild.IsPreview)
+                RefreshStore("Steam", SteamLocation.ScanInstalled, result => result.Scan != null && catalog.RepairSteamNames(result.Scan.Titles));
         }
 
         private void UpdateLibrarySync()
         {
+            ImportButton.Visibility = preferences.SyncSteam && preferences.SyncEpic ? Visibility.Collapsed : Visibility.Visible;
+            ResizeLibrary();
             if (AppBuild.IsPreview || catalog.LoadError != null) return;
             RefreshEmptyLibrarySync();
 
@@ -66,7 +74,7 @@ namespace GameShelf
 
         private void PollLibrarySync()
         {
-            if (backupBusy || tileDrag != null || pressedTile != null || DrawerContent.Content is ImportPane) return;
+            if (backupBusy || bulkModImportBusy || tileDrag != null || pressedTile != null || DrawerContent.Content is ImportPane) return;
             if (preferences.SyncSteam && !syncingStores.Contains("Steam"))
                 RefreshStore("Steam", SteamLocation.ScanInstalled, result => result.Scan != null && catalog.SyncSteam(result.Scan, result.Client));
             if (preferences.SyncEpic && !syncingStores.Contains("Epic Games"))
@@ -84,7 +92,7 @@ namespace GameShelf
                     PollingDiagnostics.Record(source == "Steam" ? PollSource.SteamLibrary : PollSource.EpicLibrary);
                     return scan();
                 });
-                if (revision != syncRevision || backupBusy || tileDrag != null || pressedTile != null || DrawerContent.Content is ImportPane) return;
+                if (revision != syncRevision || backupBusy || bulkModImportBusy || tileDrag != null || pressedTile != null || DrawerContent.Content is ImportPane) return;
                 if (apply(result)) CommitPreferences();
                 syncErrors.Remove(source);
             }

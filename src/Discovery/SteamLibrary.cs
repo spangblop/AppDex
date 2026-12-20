@@ -25,6 +25,7 @@ namespace GameShelf
         [DataMember(Name = "appid")] public uint AppId { get; set; }
         [DataMember(Name = "name")] public string Name { get; set; }
         public string Directory { get; set; }
+        internal bool NameNeedsRefresh { get; set; }
         internal ImportCandidate Candidate { get; set; }
         private bool selected;
         public event PropertyChangedEventHandler PropertyChanged;
@@ -48,8 +49,16 @@ namespace GameShelf
 
         internal List<SteamTitle> InstalledForAccount(IEnumerable<SteamTitle> owned)
         {
-            var ids = new HashSet<uint>(owned.Select(title => title.AppId));
-            return Titles.Where(title => ids.Contains(title.AppId)).ToList();
+            var names = owned.GroupBy(title => title.AppId).ToDictionary(group => group.Key, group => group.First().Name);
+            return Titles.Where(title => names.ContainsKey(title.AppId)).Select(title =>
+            {
+                if (title.NameNeedsRefresh && !SteamLibrary.IsPlaceholderName(names[title.AppId], title.AppId))
+                {
+                    title.Name = names[title.AppId];
+                    title.NameNeedsRefresh = false;
+                }
+                return title;
+            }).ToList();
         }
     }
 
@@ -141,6 +150,31 @@ namespace GameShelf
             return ScanInstalled(client, location.LibraryFolder).Titles.FirstOrDefault(title => title.AppId == appId);
         }
 
+        internal static bool IsPlaceholderName(string name, uint appId)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return true;
+            string id = appId.ToString(CultureInfo.InvariantCulture);
+            return name.Trim().Equals("appid_" + id, StringComparison.OrdinalIgnoreCase) ||
+                name.Trim().Equals("Steam app " + id, StringComparison.OrdinalIgnoreCase) || name.Trim() == id;
+        }
+
+        private static string InstalledFolderName(string directory, uint appId)
+        {
+            if (IsPlaceholderName(directory, appId)) return "Steam app " + appId;
+            string name = directory.Replace('_', ' ').Trim();
+            return name == name.ToLowerInvariant() ? CultureInfo.InvariantCulture.TextInfo.ToTitleCase(name) : name;
+        }
+
+        private static readonly ManifestCache<(string Name, string Directory, string Id, string Flags)> manifestsByPath =
+            new ManifestCache<(string, string, string, string)>();
+
+        private static (string, string, string, string) ReadSteamManifest(string file)
+        {
+            var info = Section(file, "AppState");
+            return (Value<string>(info, "name"), Value<string>(info, "installdir"),
+                Value<string>(info, "appid"), Value<string>(info, "StateFlags"));
+        }
+
         internal static SteamScan ScanInstalled(string steamRoot, string additionalLibrary)
         {
             steamRoot = steamRoot ?? additionalLibrary;
@@ -173,15 +207,15 @@ namespace GameShelf
                 {
                     try
                     {
-                        var info = Section(manifest, "AppState");
+                        var info = manifestsByPath.Read(manifest, ReadSteamManifest);
                         uint id;
-                        string name = Value<string>(info, "name"), dir = Value<string>(info, "installdir");
-                        if (!uint.TryParse(Value<string>(info, "appid"), out id) || string.IsNullOrWhiteSpace(name) ||
+                        string name = info.Name, dir = info.Directory;
+                        if (!uint.TryParse(info.Id, out id) ||
                             id == 0 || !string.Equals(Path.GetFileName(manifest), "appmanifest_" + id + ".acf", StringComparison.OrdinalIgnoreCase))
                             throw new InvalidDataException("Invalid Steam app manifest.");
                         if (id == 228980) continue;
                         uint flags;
-                        if (!uint.TryParse(Value<string>(info, "StateFlags"), out flags))
+                        if (!uint.TryParse(info.Flags, out flags))
                             throw new InvalidDataException("Invalid Steam install state.");
                         if ((flags & 1) != 0 || (flags & 4) == 0) continue;
                         if (string.IsNullOrWhiteSpace(dir) || dir != Path.GetFileName(dir) || dir == "." || dir == "..")
@@ -190,7 +224,9 @@ namespace GameShelf
                         try { if ((File.GetAttributes(install) & FileAttributes.Directory) == 0) continue; }
                         catch (FileNotFoundException) { continue; }
                         catch (DirectoryNotFoundException) { continue; }
-                        if (ids.Add(id)) result.Titles.Add(new SteamTitle { AppId = id, Name = name, Directory = install });
+                        bool fallback = IsPlaceholderName(name, id);
+                        if (ids.Add(id)) result.Titles.Add(new SteamTitle { AppId = id,
+                            Name = fallback ? InstalledFolderName(dir, id) : name, Directory = install, NameNeedsRefresh = fallback });
                     }
                     catch (Exception e) when (IsFileError(e)) { result.Unreadable++; }
                 }
@@ -251,10 +287,8 @@ namespace GameShelf
             return "";
         }
 
-        internal static List<RunningGame> Running(IEnumerable<Game> library, int session)
+        internal static List<RunningGame> Running(Dictionary<string, string> tracked, int session)
         {
-            var tracked = library.Where(g => g.Settings.SteamAppId != 0)
-                .ToDictionary(g => g.Settings.SteamAppId.ToString(CultureInfo.InvariantCulture), g => g.Id);
             var result = new List<RunningGame>();
             if (tracked.Count == 0) return result;
             string client = null;

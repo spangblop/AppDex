@@ -382,13 +382,13 @@ namespace GameShelf
                 string title = name.Text.Trim();
                 if (title.Length == 0)
                 {
-                    message.Text = "Enter a preset name.";
+                    AppError.Write(message, "Enter a preset name.");
                     name.Focus();
                     return;
                 }
                 if (PresetNameExists(title))
                 {
-                    message.Text = "A preset with that name already exists.";
+                    AppError.Write(message, "A preset with that name already exists.");
                     name.Focus();
                     return;
                 }
@@ -435,7 +435,7 @@ namespace GameShelf
                     Clipboard.SetText(code);
                     message.Text = "Copied the share code for " + snapshot.Name + ".";
                 }
-                catch (Exception error) { if (copy.IsLoaded) message.Text = "Couldn't copy the share code. " + error.Message; }
+                catch (Exception error) { if (copy.IsLoaded) AppError.Write(message, "Couldn't copy the share code. " + error.Message); }
                 finally { copying = false; refreshCopy(); }
             });
             panel.Children.Add(copy);
@@ -469,7 +469,7 @@ namespace GameShelf
                     codeBox.Clear();
                     message.Text = "Imported and applied " + preset.Name + ".";
                 }
-                catch (Exception error) { if (codeBox.IsLoaded) message.Text = "Couldn't import the preset. " + error.Message; }
+                catch (Exception error) { if (codeBox.IsLoaded) AppError.Write(message, "Couldn't import the preset. " + error.Message); }
                 finally { importing = false; actions.IsEnabled = true; }
             }
             actions.Children.Add(ActionButton("Import and apply", async () => await Import(false)));
@@ -741,7 +741,7 @@ namespace GameShelf
                 catch (Exception error) when (error is IOException || error is UnauthorizedAccessException ||
                     error is ArgumentException || error is NotSupportedException || error is FileFormatException)
                 {
-                    file.Text = "Couldn’t open that image.";
+                    AppError.Write(file, "Couldn’t open that image.");
                 }
             };
             clear.Click += delegate

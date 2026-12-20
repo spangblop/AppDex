@@ -151,7 +151,7 @@ namespace GameShelf
                 if (parentExited)
                 {
                     if (IsAccessDenied(error)) CreateAccessDeniedDialog().ShowDialog();
-                    else MessageBox.Show("Couldn't finish updating AppDex. " + error.Message, "AppDex update");
+                    else AppError.ShowDialog("Couldn't finish updating AppDex. " + error.Message, "AppDex update");
                 }
                 else if (verifiedStage != null)
                 {
@@ -214,7 +214,7 @@ namespace GameShelf
             {
                 e.Handled = true;
                 try { using (Process.Start(new ProcessStartInfo(RepositoryUrl) { UseShellExecute = true })) { } }
-                catch (Win32Exception) { MessageBox.Show("Couldn't open your browser. Visit " + RepositoryUrl, "AppDex update"); }
+                catch (Win32Exception) { AppError.ShowDialog("Couldn't open your browser. Visit " + RepositoryUrl, "AppDex update"); }
             };
             return link;
         }
@@ -222,7 +222,7 @@ namespace GameShelf
         private static Window CreateAccessDeniedDialog()
         {
             var instructions = new TextBlock { TextWrapping = TextWrapping.Wrap };
-            instructions.Inlines.Add(new Run(AccessDeniedHelp));
+            AppError.Write(instructions, AccessDeniedHelp);
             instructions.Inlines.Add(new LineBreak());
             instructions.Inlines.Add(CreateRepositoryLink());
             var close = new Button { Content = "OK", IsCancel = true, IsDefault = true,

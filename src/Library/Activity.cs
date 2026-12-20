@@ -15,6 +15,7 @@ namespace GameShelf
         public long StartedUtcTicks;
         public string Executable;
         public string Profile;
+        public bool? HasGameWindow;
     }
 
     [DataContract]
@@ -49,24 +50,63 @@ namespace GameShelf
             if (sample > 0 && sample <= GameProcesses.AwakeTicks()) previousSample = sample;
         }
 
-        internal long ObserveLibrary(IEnumerable<Game> games, int session, out bool changed)
+        // Capture bindings on the UI thread. Only the OS queries run on a worker.
+        internal sealed class ProcessScan
         {
-            var library = games.ToArray();
-            var byId = library.ToDictionary(game => game.Id);
-            var custom = library.SelectMany(game => GameProcesses.TrackingPaths(game)
-                .Select(path => new { Path = path, Game = game }))
-                .GroupBy(entry => entry.Path, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(group => group.Key, group => group.OrderByDescending(entry => entry.Game.Settings.TrackingExecutable != null)
-                    .First().Game.Id, StringComparer.OrdinalIgnoreCase);
-            var sample = GameProcesses.Read(session, custom).Where(process => byId.TryGetValue(process.GameId, out var game) &&
+            private readonly Game[] library;
+            private readonly GameSettings[] settings;
+            private readonly Dictionary<string, string> custom;
+            private readonly Dictionary<string, string> steam;
+            private readonly MinecraftProcesses.Target[] minecraft;
+            private RunningGame[] processes;
+            private List<RunningGame> steamGames;
+
+            internal ProcessScan(IEnumerable<Game> games)
+            {
+                library = games.ToArray();
+                settings = library.Select(game => game.Settings).ToArray();
+                minecraft = MinecraftProcesses.Capture(library);
+                custom = library.SelectMany(game => GameProcesses.TrackingPaths(game)
+                    .Select(path => new { Path = path, Game = game }))
+                    .GroupBy(entry => entry.Path, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(group => group.Key, group => group.OrderByDescending(entry => entry.Game.Settings.TrackingExecutable != null)
+                        .First().Game.Id, StringComparer.OrdinalIgnoreCase);
+                steam = library.Where(g => g.Settings.SteamAppId != 0 && g.Settings.TrackingExecutable == null)
+                    .ToDictionary(g => g.Settings.SteamAppId.ToString(System.Globalization.CultureInfo.InvariantCulture), g => g.Id);
+            }
+
+            internal void Read(int session)
+            {
+                processes = GameProcesses.Read(session, custom, minecraft);
+                steamGames = SteamLibrary.Running(steam, session);
+            }
+
+            internal bool IsCurrent(IEnumerable<Game> games) =>
+                library.SequenceEqual(games) && settings.SequenceEqual(library.Select(game => game.Settings));
+
+            internal RunningGame[] Matches(Dictionary<string, Game> byId) =>
+                processes.Where(process => byId.TryGetValue(process.GameId, out var game) &&
                     GameProcesses.MatchesTrackingOverride(game, process) &&
                     (string.IsNullOrEmpty(process.Executable) || !custom.TryGetValue(process.Executable, out var owner) ||
                         owner == process.GameId || byId[owner].Settings.TrackingExecutable == null))
-                .Concat(SteamLibrary.Running(library.Where(game => game.Settings.TrackingExecutable == null), session)).ToArray();
+                    .Concat(steamGames).ToArray();
+        }
+
+        internal long ObserveLibrary(IEnumerable<Game> games, int session, out bool changed, ProcessScan scan = null)
+        {
+            var library = games.ToArray();
+            if (scan == null)
+            {
+                scan = new ProcessScan(library);
+                scan.Read(session);
+            }
+            var byId = library.ToDictionary(game => game.Id);
+            var detected = scan.Matches(byId);
+            var sample = WithReadyMinecraftWindows(library, detected);
             foreach (var running in sample)
             {
                 var game = byId[running.GameId];
-                running.Profile = game.RequestedSessionProfile ??
+                running.Profile = game.RequestedSessionProfile ?? running.Profile ??
                     game.Settings.LaunchProfiles.FirstOrDefault(profile => !string.IsNullOrEmpty(profile.Executable) &&
                         string.Equals(profile.Executable, running.Executable, StringComparison.OrdinalIgnoreCase))?.Name;
             }
@@ -74,6 +114,24 @@ namespace GameShelf
             changed = Observe(sample, now, DateTime.UtcNow.Ticks);
             foreach (var running in sample) byId[running.GameId].ClearExpectedSession();
             return now;
+        }
+
+        internal RunningGame[] WithReadyMinecraftWindows(Game[] library, RunningGame[] detected)
+        {
+            var starting = new HashSet<string>();
+            var managed = new HashSet<string>(library.Where(game => game.HasManagedMinecraftProfiles).Select(game => game.Id));
+            var ready = detected.Where(process =>
+            {
+                if (!managed.Contains(process.GameId) || process.HasGameWindow != false) return true;
+                // Do not stop tracking an established game if its window is temporarily hidden.
+                if (Games.TryGetValue(process.GameId, out var activity) && activity.Active.Contains(process.Instance)) return true;
+                starting.Add(process.GameId);
+                return false;
+            }).ToArray();
+            var active = new HashSet<string>(ready.Select(process => process.GameId));
+            foreach (var game in library)
+                game.SetManagedRuntimeLoading(game.Launching && starting.Contains(game.Id) && !active.Contains(game.Id));
+            return ready;
         }
 
         // Keep process identities in the checkpoint so reopening AppDex during a session cannot add a launch.
@@ -87,18 +145,24 @@ namespace GameShelf
             {
                 GameActivity game;
                 if (!Games.TryGetValue(id, out game)) Games[id] = game = new GameActivity();
+                if (game.Active.Length == 0 && game.Current == null && !groups.Contains(id)) continue;
                 var observed = groups[id].ToArray();
                 string[] instances = observed.Select(p => p.Instance).Distinct().OrderBy(key => key).ToArray();
                 bool previouslyActive = game.Active.Length != 0;
                 bool newSession = instances.Length > 0 && !instances.Intersect(game.Active).Any();
-                long played = previouslyActive ? delta : 0;
-                if (!previouslyActive && observed.Length > 0 && observed.All(p => p.StartedUtcTicks > 0))
-                    played = Math.Min(delta, Math.Max(0, utcTicks - observed.Min(p => p.StartedUtcTicks)));
+                long started = newSession ? observed.Where(p => p.StartedUtcTicks > 0)
+                    .Select(p => p.StartedUtcTicks).DefaultIfEmpty(utcTicks).Min() : utcTicks;
+                // If a game restarts between polls, assign the time after its new start
+                // to the new session, without counting the same interval twice.
+                long newTime = newSession && observed.All(p => p.StartedUtcTicks > 0)
+                    ? Math.Min(delta, Math.Max(0, utcTicks - started)) : 0;
+                long previousTime = previouslyActive ? delta - newTime : 0;
+                long played = previousTime + newTime;
                 game.PlayTicks += played;
-                if (game.Current != null && previouslyActive) game.Current.Duration += played;
+                if (game.Current != null && previouslyActive) game.Current.Duration += previousTime;
                 if (game.Current != null && (newSession || instances.Length == 0))
                 {
-                    game.Current.End = Math.Max(utcTicks, game.Current.Start);
+                    game.Current.End = Math.Max(utcTicks - newTime, game.Current.Start);
                     if (game.Sessions == null) game.Sessions = new List<PlaySession>();
                     game.Sessions.Add(game.Current);
                     game.Current = null;
@@ -106,10 +170,8 @@ namespace GameShelf
                 if (newSession || instances.Length > 0 && game.Current == null)
                 {
                     if (newSession) game.Launches++;
-                    long started = observed.Where(p => p.StartedUtcTicks > 0).Select(p => p.StartedUtcTicks)
-                        .DefaultIfEmpty(utcTicks).Min();
-                    game.LastPlayed = Math.Min(started, utcTicks);
-                    game.Current = new PlaySession { Start = game.LastPlayed, Duration = previouslyActive ? 0 : played,
+                    game.LastPlayed = newSession ? Math.Min(started, utcTicks) : Math.Max(1, utcTicks - played);
+                    game.Current = new PlaySession { Start = game.LastPlayed, Duration = newSession ? newTime : previousTime,
                         Profile = observed.Select(p => p.Profile).FirstOrDefault(profile => profile != null) ?? "Default" };
                     Dirty = true;
                 }

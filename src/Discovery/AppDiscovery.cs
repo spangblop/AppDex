@@ -17,6 +17,33 @@ namespace GameShelf
         internal string Target { get { return SteamAppId == 0 ? Uri ?? Executable : "steam://rungameid/" + SteamAppId; } }
     }
 
+    // Cache parsed metadata only. Each scan still checks the actual installation.
+    internal sealed class ManifestCache<T>
+    {
+        private readonly Dictionary<string, (DateTime Modified, long Length, DateTime ReadAt, T Value)> entries =
+            new Dictionary<string, (DateTime, long, DateTime, T)>(StringComparer.OrdinalIgnoreCase);
+
+        internal T Read(string path, Func<string, T> parse)
+        {
+            var file = new FileInfo(path);
+            long length = file.Length;
+            DateTime modified = file.LastWriteTimeUtc, now = DateTime.UtcNow;
+            lock (entries)
+            {
+                if (entries.TryGetValue(path, out var cached) && cached.Modified == modified &&
+                    cached.Length == length && now - cached.ReadAt < TimeSpan.FromMinutes(2))
+                    return cached.Value;
+            }
+            var value = parse(path);
+            lock (entries)
+            {
+                if (entries.Count >= 4096 && !entries.ContainsKey(path)) entries.Clear();
+                entries[path] = (modified, length, now, value);
+            }
+            return value;
+        }
+    }
+
     internal static class AppDiscovery
     {
         internal static string EpicFolder
@@ -55,6 +82,15 @@ namespace GameShelf
                 error is SerializationException || error is SecurityException || error is NotSupportedException;
         }
 
+        private static readonly ManifestCache<EpicManifest> epicManifests = new ManifestCache<EpicManifest>();
+
+        private static EpicManifest ReadEpicManifest(string file)
+        {
+            using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                return (EpicManifest)new DataContractJsonSerializer(typeof(EpicManifest)).ReadObject(stream)
+                    ?? throw new InvalidDataException("Invalid Epic Games manifest.");
+        }
+
         internal static List<ImportCandidate> ScanEpic(string folder, out bool complete)
         {
             var results = new List<ImportCandidate>();
@@ -66,10 +102,7 @@ namespace GameShelf
             {
                 try
                 {
-                    EpicManifest app;
-                    using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                        app = (EpicManifest)new DataContractJsonSerializer(typeof(EpicManifest)).ReadObject(stream);
-                    if (app == null) throw new InvalidDataException("Invalid Epic Games manifest.");
+                    var app = epicManifests.Read(file, ReadEpicManifest);
                     if (app.Incomplete || string.IsNullOrWhiteSpace(app.DisplayName) ||
                         string.IsNullOrWhiteSpace(app.AppName) || string.IsNullOrWhiteSpace(app.LaunchExecutable) ||
                         string.IsNullOrWhiteSpace(app.InstallLocation) || !Path.IsPathRooted(app.InstallLocation)) continue;

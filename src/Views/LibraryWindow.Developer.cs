@@ -81,12 +81,32 @@ namespace GameShelf
             whatsNew.Margin = new Thickness(0, 10, 0, 0);
             whatsNew.Visibility = WhatsNew.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
             whatsNew.Click += delegate { OpenWhatsNew(); };
+            var firstOpen = SmallButton("Trigger first-time open");
+            firstOpen.HorizontalAlignment = HorizontalAlignment.Left;
+            firstOpen.Margin = new Thickness(0, 10, 0, 0);
+            firstOpen.Click += delegate
+            {
+                preferences.LastSeenWhatsNewVersion = null;
+                preferences.SawVersionOneIntro = false;
+                preferences.SeenModdedIntro = false;
+                preferences.SeenBulkModdedIntro = false;
+                QueuePreferences();
+                ClosePanel();
+            };
             var feedback = SmallButton("Feature request");
             feedback.HorizontalAlignment = HorizontalAlignment.Left;
             feedback.Margin = new Thickness(0, 10, 0, 0);
             feedback.Click += delegate { OpenFeatureRequest(); };
+            var reset = SmallButton("Reset app data");
+            reset.HorizontalAlignment = HorizontalAlignment.Left;
+            reset.Margin = new Thickness(0, 12, 0, 0);
+            reset.SetResourceReference(BackgroundProperty, "AppDanger");
+            reset.SetResourceReference(BorderBrushProperty, "AppDanger");
+            reset.Foreground = System.Windows.Media.Brushes.Black;
+            reset.Click += delegate { ConfirmResetAppData(); };
 
             var panel = new StackPanel { Children = {
+                CreateExperimentalLayoutSelector(),
                 CreatePollingDiagnostics(),
                 dragTargets,
                 DeveloperNote("Cyan shows reorder slots in Custom order, green shows grouping zones, and amber shows pin targets."),
@@ -94,7 +114,7 @@ namespace GameShelf
 #if !APPDEX_MANUAL_DOWNLOAD
                 check, status, testUpdate, history,
 #endif
-                toast, whatsNew, feedback,
+                toast, whatsNew, firstOpen, feedback, reset,
                 CreateEasterEggDeveloperToggle(feedback)
             } };
             Action refreshMemory = delegate
@@ -117,6 +137,57 @@ namespace GameShelf
                 Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
             });
+        }
+
+        private void ConfirmResetAppData()
+        {
+            var status = DeveloperNote("");
+            var cancel = ToolButton("Cancel", OpenDeveloperSettings);
+            var reset = ToolButton("Reset everything");
+            reset.SetResourceReference(BackgroundProperty, "AppDanger");
+            reset.SetResourceReference(BorderBrushProperty, "AppDanger");
+            reset.Foreground = System.Windows.Media.Brushes.Black;
+            reset.Click += delegate
+            {
+                if (HasBackupOperation) { status.Text = "Wait for the backup operation to finish."; return; }
+                if (QuitRequested == null) { AppError.Write(status, "The application host is unavailable."); return; }
+                reset.IsEnabled = cancel.IsEnabled = false;
+                try
+                {
+                    AppDataReset.Stage(ProfileFolder);
+                    QuitRequested.Invoke();
+                }
+                catch (Exception error)
+                {
+                    AppError.Write(status, "Couldn't reset app data. " + error.Message);
+                    reset.IsEnabled = cancel.IsEnabled = true;
+                }
+            };
+            ShowPanel("Reset app data?", new StackPanel { Children = {
+                DeveloperNote("This permanently removes all imported apps, playtime, artwork, presets, hotkeys, settings and internal restore copies. AppDex will restart as a fresh install. Your installed games and backups exported elsewhere will stay."),
+                new WrapPanel { Children = { cancel, reset } }, status
+            } }, cancel, centered: true);
+        }
+
+        private FrameworkElement CreateExperimentalLayoutSelector()
+        {
+            var enabled = new CheckBox { Content = "Experimental library layouts", IsChecked = preferences.CurrentLibraryLayout != LibraryLayout.Standard,
+                Margin = new Thickness(0, 0, 0, 7) };
+            enabled.SetResourceReference(ForegroundProperty, "AppText");
+            var layouts = new[] { LibraryLayout.Editorial, LibraryLayout.Workshop, LibraryLayout.Playground, LibraryLayout.Cinematic };
+            var selected = preferences.CurrentLibraryLayout != LibraryLayout.Standard ? preferences.CurrentLibraryLayout : preferences.LastExperimentalLayout;
+            var picker = new ComboBox { ItemsSource = layouts, SelectedIndex = Math.Max(0, Array.IndexOf(layouts, selected)), Height = 32,
+                Margin = new Thickness(0, 0, 0, 7) };
+            AutomationProperties.SetName(picker, "Experimental library layout");
+            var detail = DeveloperNote("Each layout saves its own appearance. Turn this off to return to the standard library.");
+            var choices = new StackPanel { Children = { picker, detail }, Visibility = enabled.IsChecked == true ? Visibility.Visible : Visibility.Collapsed };
+            enabled.Checked += delegate { choices.Visibility = Visibility.Visible; ChangeLibraryLayout((LibraryLayout)picker.SelectedItem); };
+            enabled.Unchecked += delegate { choices.Visibility = Visibility.Collapsed; ChangeLibraryLayout(LibraryLayout.Standard); };
+            picker.SelectionChanged += delegate
+            {
+                if (enabled.IsChecked == true && picker.SelectedItem is LibraryLayout layout) ChangeLibraryLayout(layout);
+            };
+            return new StackPanel { Margin = new Thickness(0, 0, 0, 12), Children = { enabled, choices } };
         }
 
         private CheckBox DeveloperToggle(string label, bool value, Action<bool> save)
@@ -221,7 +292,7 @@ namespace GameShelf
                 }
                 catch (Exception error) when (error is ArgumentException || error is Win32Exception || error is InvalidOperationException)
                 {
-                    status.Text = error.Message;
+                    AppError.Write(status, error.Message);
                 }
             };
             ShowPanel("Feature request", new ScrollViewer { Content = fields, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -274,7 +345,7 @@ namespace GameShelf
             catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException ||
                 error is IOException || error is SerializationException)
             {
-                status.Text = installed + "\nCheck failed. " + (error is OperationCanceledException ? "The request timed out." : error.Message);
+                AppError.Write(status, installed + "\nCheck failed. " + (error is OperationCanceledException ? "The request timed out." : error.Message));
             }
             finally { button.IsEnabled = true; }
         }

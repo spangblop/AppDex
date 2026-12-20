@@ -9,6 +9,7 @@ namespace GameShelf
 {
     internal enum StartupMode { LaunchApp, LaunchInTray, None }
     internal enum EasterEggState { Hidden, Unlocked, Armed, Triggered }
+    internal enum LibraryLayout { Standard, Editorial, Workshop, Playground, Cinematic }
 
     [DataContract]
     internal sealed class AppGroup
@@ -22,7 +23,7 @@ namespace GameShelf
     [DataContract]
     internal sealed class LibraryPreferences
     {
-        [DataMember] public int Sort;
+        [DataMember] public int Sort = 1;
         [DataMember] public int Source;
         [DataMember(EmitDefaultValue = false)] public int Style;
         [DataMember] public AppearanceOptions Appearance = AppAppearance.Defaults();
@@ -44,6 +45,10 @@ namespace GameShelf
         [DataMember(EmitDefaultValue = false)] public bool ShowDragTargets;
         [DataMember(EmitDefaultValue = false)] public bool ShowDragFrameTiming;
         [DataMember(EmitDefaultValue = false)] public bool ShowTrayMemory;
+        [DataMember(EmitDefaultValue = false)] public LibraryLayout CurrentLibraryLayout;
+        [DataMember(EmitDefaultValue = false)] public LibraryLayout LastExperimentalLayout;
+        [DataMember(EmitDefaultValue = false)] public Dictionary<string, AppearancePreset> LayoutLooks;
+        [DataMember(EmitDefaultValue = false)] public Dictionary<string, bool> LayoutPinnedRails;
         [DataMember(EmitDefaultValue = false)] public bool UiSoundsEnabled;
         [DataMember(EmitDefaultValue = false)] public bool DisableHoverArtwork;
         [DataMember(EmitDefaultValue = false)] public EasterEggState EasterEgg;
@@ -52,9 +57,17 @@ namespace GameShelf
         [DataMember(EmitDefaultValue = false)] public int? QuickLaunchKey;
         [DataMember(EmitDefaultValue = false)] public QuickLaunchAppearance QuickLaunchLook = new QuickLaunchAppearance();
         [DataMember(EmitDefaultValue = false)] public Dictionary<string, string> SelectedInstances = new Dictionary<string, string>(StringComparer.Ordinal);
+        [DataMember(EmitDefaultValue = false)] public Dictionary<string, string> DefaultInstances = new Dictionary<string, string>(StringComparer.Ordinal);
+        [DataMember(EmitDefaultValue = false)] public List<string> RememberInstanceWithoutPrompt = new List<string>();
+        [DataMember(EmitDefaultValue = false)] public List<string> RememberQuickLaunchInstanceWithoutPrompt = new List<string>();
         // Keep the earlier acknowledgement when a profile is opened by an older build.
         [DataMember(EmitDefaultValue = false)] public bool SawVersionOneIntro = false;
         [DataMember(EmitDefaultValue = false)] public string LastSeenWhatsNewVersion;
+        [DataMember(EmitDefaultValue = false)] public bool SeenModdedIntro;
+        [DataMember(EmitDefaultValue = false)] public bool SeenBulkModdedIntro;
+        [DataMember(EmitDefaultValue = false)] public string ThunderstoreDataFolder;
+        [DataMember(EmitDefaultValue = false)] public string CurseForgeDataFolder;
+        [DataMember(EmitDefaultValue = false)] public string ModrinthDataFolder;
         [DataMember(EmitDefaultValue = false)] public bool SyncSteam;
         [DataMember(EmitDefaultValue = false)] public bool SyncEpic;
         [DataMember] public List<string> Order = new List<string>();
@@ -71,7 +84,9 @@ namespace GameShelf
 
         private static DataContractJsonSerializer Serializer() { return new DataContractJsonSerializer(typeof(LibraryPreferences)); }
 
-        internal static LibraryPreferences Load(string file)
+        internal string LoadError { get; private set; }
+
+        internal static LibraryPreferences Load(string file, bool strict = false)
         {
             try
             {
@@ -80,16 +95,38 @@ namespace GameShelf
                     var prefs = (LibraryPreferences)Serializer().ReadObject(input);
                     if (prefs != null && prefs.Order != null && prefs.Pins != null && prefs.Groups != null)
                     {
+                        var groupIds = new HashSet<string>(StringComparer.Ordinal);
+                        if (prefs.Groups.Any(group => group == null || string.IsNullOrEmpty(group.Id) ||
+                            !groupIds.Add(group.Id) || group.Name == null || group.Apps == null))
+                            throw new InvalidDataException("Invalid or duplicate app group.");
                         prefs.Sort = Math.Max(0, Math.Min(2, prefs.Sort));
                         prefs.Source = Math.Max(0, Math.Min(4, prefs.Source));
                         if (prefs.StartupChoice.HasValue && !Enum.IsDefined(typeof(StartupMode), prefs.StartupChoice.Value))
                             prefs.StartupChoice = null;
                         if (prefs.Appearance == null) prefs.Appearance = AppAppearance.FromLegacyStyle(prefs.Style);
                         prefs.Appearance.Normalize();
+                        if (!Enum.IsDefined(typeof(LibraryLayout), prefs.CurrentLibraryLayout)) prefs.CurrentLibraryLayout = LibraryLayout.Standard;
+                        if (!Enum.IsDefined(typeof(LibraryLayout), prefs.LastExperimentalLayout)) prefs.LastExperimentalLayout = LibraryLayout.Standard;
+                        if (prefs.LayoutLooks != null)
+                        {
+                            foreach (string key in prefs.LayoutLooks.Keys.ToArray())
+                            {
+                                var look = prefs.LayoutLooks[key];
+                                if (look?.Appearance == null || !Enum.TryParse(key, out LibraryLayout layout) || !Enum.IsDefined(typeof(LibraryLayout), layout))
+                                    prefs.LayoutLooks.Remove(key);
+                                else { look.Name = key; look.Normalize(); }
+                            }
+                        }
                         if (prefs.QuickLaunchLook == null) prefs.QuickLaunchLook = new QuickLaunchAppearance();
                         prefs.QuickLaunchLook.Normalize();
                         prefs.SelectedInstances = new Dictionary<string, string>(prefs.SelectedInstances ??
                             new Dictionary<string, string>(), StringComparer.Ordinal);
+                        prefs.DefaultInstances = new Dictionary<string, string>(prefs.DefaultInstances ??
+                            new Dictionary<string, string>(), StringComparer.Ordinal);
+                        prefs.RememberInstanceWithoutPrompt = (prefs.RememberInstanceWithoutPrompt ?? new List<string>())
+                            .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
+                        prefs.RememberQuickLaunchInstanceWithoutPrompt = (prefs.RememberQuickLaunchInstanceWithoutPrompt ?? new List<string>())
+                            .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
                         prefs.Style = 0;
                         if (!prefs.profileUpdatedFor073)
                         {
@@ -106,14 +143,23 @@ namespace GameShelf
                         prefs.NormalizePresets();
                         return prefs;
                     }
+                    throw new InvalidDataException("Missing library order, pins or groups.");
                 }
             }
-            catch (Exception e) when (e is IOException || e is SerializationException || e is UnauthorizedAccessException) { }
-            return new LibraryPreferences();
+            catch (FileNotFoundException) when (!strict) { return new LibraryPreferences(); }
+            catch (DirectoryNotFoundException) when (!strict) { return new LibraryPreferences(); }
+            catch (Exception e) when (e is IOException || e is InvalidDataException || e is SerializationException ||
+                e is UnauthorizedAccessException || e is ArgumentException || e is System.Xml.XmlException || e is FormatException)
+            {
+                const string message = "Couldn't read preferences.json. ";
+                if (strict) throw new InvalidDataException(message + e.Message, e);
+                return new LibraryPreferences { LoadError = message + "Settings won't be saved. Reopen AppDex or restore a backup from Tools." };
+            }
         }
 
         internal void Save(string file)
         {
+            if (LoadError != null) throw new InvalidOperationException(LoadError);
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             string temp = file + ".tmp";
             using (var output = File.Create(temp))
@@ -138,7 +184,11 @@ namespace GameShelf
         {
             var remaining = new HashSet<string>(ids);
             var claimed = new HashSet<string>();
-            Groups = Groups.Where(g => g != null && g.Id != null && g.Apps != null && Order.Contains(g.Id)).ToList();
+            if (Groups.Count > 0)
+            {
+                var ordered = new HashSet<string>(Order);
+                Groups = Groups.Where(g => g != null && g.Id != null && g.Apps != null && ordered.Contains(g.Id)).ToList();
+            }
             foreach (var g in Groups)
                 g.Apps = g.Apps.Where(id => remaining.Contains(id) && claimed.Add(id)).ToList();
             DropEmptyGroups();
@@ -147,6 +197,10 @@ namespace GameShelf
             Pins = Pins.Where(remaining.Contains).Distinct().ToList();
             foreach (string id in SelectedInstances.Keys.Where(id => !remaining.Contains(id)).ToArray())
                 SelectedInstances.Remove(id);
+            foreach (string id in DefaultInstances.Keys.Where(id => !remaining.Contains(id)).ToArray())
+                DefaultInstances.Remove(id);
+            RememberInstanceWithoutPrompt.RemoveAll(id => !remaining.Contains(id));
+            RememberQuickLaunchInstanceWithoutPrompt.RemoveAll(id => !remaining.Contains(id));
         }
 
         internal AppGroup GroupOf(string id) { return Groups.FirstOrDefault(g => g.Apps.Contains(id)); }
@@ -157,13 +211,33 @@ namespace GameShelf
             preview.Appearance = Appearance.Copy();
             preview.QuickLaunchLook = QuickLaunchLook.Copy();
             preview.SelectedInstances = new Dictionary<string, string>(SelectedInstances, StringComparer.Ordinal);
+            preview.DefaultInstances = new Dictionary<string, string>(DefaultInstances, StringComparer.Ordinal);
+            preview.RememberInstanceWithoutPrompt = new List<string>(RememberInstanceWithoutPrompt);
+            preview.RememberQuickLaunchInstanceWithoutPrompt = new List<string>(RememberQuickLaunchInstanceWithoutPrompt);
             preview.Presets = Presets.Select(preset => preset.Copy()).ToList();
+            preview.LayoutLooks = LayoutLooks?.ToDictionary(pair => pair.Key, pair => pair.Value.Copy());
+            preview.LayoutPinnedRails = LayoutPinnedRails == null ? null : new Dictionary<string, bool>(LayoutPinnedRails);
             preview.Order = new List<string>(Order);
             preview.Pins = new List<string>(Pins);
             preview.DiceBlacklist = new List<string>(DiceBlacklist);
             preview.Groups = Groups.Select(g => new AppGroup {
                 Id = g.Id, Name = g.Name, Open = g.Open, Apps = new List<string>(g.Apps) }).ToList();
             return preview;
+        }
+
+        internal void SelectLibraryLayout(LibraryLayout layout)
+        {
+            if (CurrentLibraryLayout == layout) return;
+            if (LayoutLooks == null) LayoutLooks = new Dictionary<string, AppearancePreset>();
+            if (LayoutPinnedRails == null) LayoutPinnedRails = new Dictionary<string, bool>();
+            LayoutLooks[CurrentLibraryLayout.ToString()] = AppearancePreset.Capture(this, CurrentLibraryLayout.ToString());
+            LayoutPinnedRails[CurrentLibraryLayout.ToString()] = PinnedSidebarCollapsed;
+            if (!LayoutLooks.TryGetValue(layout.ToString(), out AppearancePreset look))
+                look = AppAppearance.ExperimentalLayoutPreset(layout, Scale);
+            look.ApplyTo(this);
+            PinnedSidebarCollapsed = LayoutPinnedRails.TryGetValue(layout.ToString(), out bool collapsed) ? collapsed : layout == LibraryLayout.Playground;
+            CurrentLibraryLayout = layout;
+            if (layout != LibraryLayout.Standard) LastExperimentalLayout = layout;
         }
 
         private void DropEmptyGroups()

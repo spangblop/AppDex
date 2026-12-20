@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -49,7 +50,7 @@ namespace GameShelf
         internal event Action<string> HiddenLaunchError;
         internal Func<Game, int, int, string> ValidateGameShortcut;
         internal Func<Game, GameSettings, string> ValidateGameShortcuts;
-        internal Action<Game, LaunchProfile> LaunchGameProfile = Game.LaunchUsingProfile;
+        internal Action<Game, LaunchProfile, CancellationToken, Action<LaunchStage>> LaunchGameProfile = Game.LaunchUsingProfile;
         internal Func<Game, Task<bool>> ResumeGame;
         internal Func<int, int, string> RegisterQuickShortcut;
         internal int QuickLaunchModifiers => preferences.QuickLaunchModifiers ?? LaunchHotkeys.DefaultModifiers;
@@ -80,7 +81,9 @@ namespace GameShelf
 
         private readonly Action<Game> launch;
         private const long LaunchTimeoutMilliseconds = 15000;
+        private const long MinecraftModpackTimeoutMilliseconds = 300000;
         private readonly Dictionary<Game, PendingLaunch> pending = new Dictionary<Game, PendingLaunch>();
+        private readonly ObservableCollection<Game> moddedLaunches = new ObservableCollection<Game>();
         private readonly DispatcherTimer launchWatch = new DispatcherTimer(DispatcherPriority.Background);
         private readonly Dictionary<Game, long> lastClick = new Dictionary<Game, long>();
         private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -94,9 +97,12 @@ namespace GameShelf
 
         private sealed class PendingLaunch
         {
+            internal readonly CancellationTokenSource Cancellation = new CancellationTokenSource();
             internal int Number;
             internal long Deadline;
             internal bool RequestSent;
+            internal bool ShowProgress;
+            internal LaunchProfile Profile;
         }
 
         internal LibraryWindow(Action<Game> launchGame)
@@ -109,7 +115,7 @@ namespace GameShelf
             }
             catch (Exception error)
             {
-                StartupPicker.ToolTip = "Couldn't read startup settings. " + error.Message;
+                StartupPicker.ToolTip = AppError.Message("Couldn't read startup settings. " + error.Message);
             }
         }
 
@@ -122,10 +128,12 @@ namespace GameShelf
             {
                 if (!Dispatcher.HasShutdownStarted)
                     Dispatcher.BeginInvoke(DispatcherPriority.Background,
-                        new Action(() => Announce("Couldn't save settings. " + error.Message)));
+                        new Action(() => AnnounceError("Couldn't save settings. " + error.Message)));
             });
             AppAppearance.Apply(preferences, showWallpaper: false);
             InitializeComponent();
+            ModdedLaunchProgress.ItemsSource = moddedLaunches;
+            ApplyLayoutChrome();
             HoverBackdrop.TrackChrome(HeaderBar, PinnedRail, FooterBar);
             tilePlayMenuTimer.Tick += UpdateTilePlayMenu;
             idleArtworkTimer.Tick += ShowIdleArtwork;
@@ -147,7 +155,12 @@ namespace GameShelf
             Height = Math.Min(Height, SystemParameters.WorkArea.Height);
             SortPicker.SelectedIndex = preferences.Sort;
             SourcePicker.SelectedIndex = preferences.Source;
-            SearchBox.TextChanged += delegate { if (!switchingScope) RenderLibrary(); };
+            SearchBox.TextChanged += delegate
+            {
+                if (switchingScope) return;
+                if (!libraryVisible || libraryNeedsRender || tileDrag != null) RenderLibrary();
+                else RenderArrangement(Games.ToDictionary(game => game.Id));
+            };
             SortPicker.SelectionChanged += delegate
             {
                 preferences.Sort = SortPicker.SelectedIndex;
@@ -180,7 +193,7 @@ namespace GameShelf
             };
             LibraryScroll.ScrollChanged += delegate(object sender, ScrollChangedEventArgs e)
             {
-                if (e.ViewportWidthChange != 0) ResizeTiles();
+                if (e.ViewportWidthChange != 0 || IsCinematic && e.ViewportHeightChange != 0) ResizeTiles();
             };
             SourceInitialized += delegate { ApplyWindowChrome(); };
             IsVisibleChanged += delegate { SetLibraryVisible(IsVisible); };
@@ -220,7 +233,7 @@ namespace GameShelf
 
         private void OpenSettings(object sender, RoutedEventArgs e) => ShowSettings();
 
-        private void ShowSettings(Func<SettingsPane, UIElement> selectSetting = null)
+        private void ShowSettings()
         {
             try
             {
@@ -228,6 +241,7 @@ namespace GameShelf
                 {
                     AppAppearance.Apply(preferences, showWallpaper: IsVisible || keepLibraryWarm);
                     ApplyResponsiveSizing(ClientArea.RenderSize);
+                    ApplyLayoutChrome();
 #if !APPDEX_MANUAL_DOWNLOAD
                     RefreshUpdatePulse();
 #endif
@@ -252,9 +266,9 @@ namespace GameShelf
                 settings.SetCornerArtworkOverride(File.Exists(catalog.CornerArtworkFile));
                 settings.CornerArtworkRequested += () => ChooseCustomCornerArtwork(settings);
                 settings.ClearCornerArtworkRequested += () => RemoveCustomCornerArtwork(settings);
-                ShowPanel("Settings", settings, selectSetting?.Invoke(settings));
+                ShowPanel("Settings", settings);
             }
-            catch (Exception error) { Announce("Couldn't open settings. " + error.Message); }
+            catch (Exception error) { AnnounceError("Couldn't open settings. " + error.Message); }
         }
 
         private void LoadCustomCornerArtwork()
@@ -301,8 +315,13 @@ namespace GameShelf
 
         private void ResizeHeader(object sender, SizeChangedEventArgs e)
         {
+            UpdateHeaderLayout(e.NewSize.Width);
+        }
+
+        private void UpdateHeaderLayout(double width)
+        {
             if (HeaderControls == null) return;
-            bool narrow = e.NewSize.Width < 510;
+            bool narrow = width < (ExperimentalLayout ? 510 : 690);
             Grid.SetRow(HeaderControls, narrow ? 1 : 0);
             Grid.SetColumn(HeaderControls, narrow ? 0 : 1);
             Grid.SetColumnSpan(HeaderControls, narrow ? 2 : 1);
@@ -355,7 +374,7 @@ namespace GameShelf
             }
             catch (Exception error)
             {
-                StartupPicker.ToolTip = "Couldn't set startup mode. " + error.Message;
+                StartupPicker.ToolTip = AppError.Message("Couldn't set startup mode. " + error.Message);
             }
         }
 
@@ -430,7 +449,7 @@ namespace GameShelf
 
         private void OpenImport(string source)
         {
-            if (catalog.LoadError != null) { Announce(catalog.LoadError); return; }
+            if (catalog.LoadError != null) { AnnounceError(catalog.LoadError); return; }
             var import = new ImportPane(catalog, source);
             import.Closed += ClosePanel;
             import.Completed += delegate
@@ -446,15 +465,17 @@ namespace GameShelf
         private void EditCover(object sender, RoutedEventArgs e)
         {
             e.Handled = true;
-            Edit((Game)((Button)sender).DataContext);
+            var button = (Button)sender;
+            var game = (Game)button.DataContext;
+            if (massEditMode && Equals(button.Tag, MassEditRemoveTag)) RemoveDuringMassEdit(game);
+            else Edit(game);
         }
 
         private void Edit(Game game) => EditProfile(game, null, false);
 
-        private void EditProfile(Game game, LaunchProfile profile, bool focusShortcut, bool addWebsite = false, bool addInstance = false,
-            Func<AppEditorPane, UIElement> selectSetting = null)
+        private void EditProfile(Game game, LaunchProfile profile, bool focusShortcut, bool addWebsite = false, bool addInstance = false)
         {
-            if (catalog.LoadError != null) { Announce(catalog.LoadError); return; }
+            if (catalog.LoadError != null) { AnnounceError(catalog.LoadError); return; }
             var editor = new AppEditorPane(catalog, game, addWebsite);
             if (game != null && tiles.TryGetValue(game.Id, out var tile) && TilePart(tile, "ArtworkSurface") is ArtworkBorder artwork)
                 editor.SetArtworkPreviewFrame(artwork.RenderSize, artwork.Fit);
@@ -487,7 +508,7 @@ namespace GameShelf
             string title = game == null ? (website ? "Add website" : "Add app") : (website ? "Edit website" : "Edit app");
             if (addInstance) title = "Add new instance";
             else if (profile != null && !focusShortcut) title = "Edit instances";
-            ShowPanel(title, editor, selectSetting?.Invoke(editor));
+            ShowPanel(title, editor);
             if (focusShortcut) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => editor.FocusShortcut(profile)));
             else if (addInstance) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(editor.PrepareNewInstance));
             else if (profile != null) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => editor.FocusInstance(profile)));
@@ -506,6 +527,7 @@ namespace GameShelf
             else if (e.Key == Key.Escape && tilePlayMenuAnchor != null) CloseTilePlayMenu(restoreFocus: true);
             else if (PanelLayer.Visibility == Visibility.Visible || IsMenuOpen) return;
             else if (e.Key == Key.Escape && tileDrag != null) EndTileDrag(false);
+            else if (e.Key == Key.Escape && massEditMode) SetMassEditMode(false);
             else if (e.Key == Key.F11 || (e.Key == Key.Escape && fullscreen)) ToggleFullscreen();
             else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
             {
@@ -516,7 +538,10 @@ namespace GameShelf
             else if (e.Key == Key.Escape && activeGroupId != null) NavigateToLibrary();
             else if (SearchBox.IsKeyboardFocused && visible.Count > 0 && e.Key == Key.Down) visible[0].Focus();
             else if (SearchBox.IsKeyboardFocused && visible.Count > 0 && e.Key == Key.Enter)
-                visible[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent, visible[0]));
+            {
+                if ((IsCinematic || IsWorkshop) && visible[0].DataContext is Game game) Launch(game, visible[0]);
+                else visible[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent, visible[0]));
+            }
             else return;
             e.Handled = true;
         }
@@ -542,7 +567,11 @@ namespace GameShelf
             }
             activityOrderDirty |= resort;
             if (activityOrderDirty && tileDrag == null) RenderLibrary();
-            else UpdateTotalPlaytime();
+            else
+            {
+                UpdateTotalPlaytime();
+                if (libraryVisible) RefreshLayoutDetails();
+            }
             if (pending.Count == 0) return;
             foreach (var entry in pending.Where(entry => entry.Key.Launching && entry.Key.Playing).ToArray())
                 FinishLaunch(entry.Key, entry.Key.Name + " is running.", keepDispatch: true);
@@ -555,13 +584,16 @@ namespace GameShelf
 
         private void CommitPreferences()
         {
-            preferences.Sync(Games.Select(g => g.Id));
-            QueuePreferences();
             RenderLibrary();
+            QueuePreferences();
             LibraryChanged?.Invoke();
         }
 
-        private void QueuePreferences() { preferenceWriter.Queue(preferences); }
+        private void QueuePreferences()
+        {
+            // A partial catalog has already had missing IDs filtered out of its in-memory order.
+            if (catalog.LoadError == null && preferences.LoadError == null) preferenceWriter.Queue(preferences);
+        }
 
         internal void FlushPreferences()
         {
@@ -572,13 +604,14 @@ namespace GameShelf
 
         private void Play(object sender, RoutedEventArgs e)
         {
-            if (!ReferenceEquals(sender, e.OriginalSource)) return;
+            if (massEditMode || !ReferenceEquals(sender, e.OriginalSource)) return;
             var tile = (Button)sender;
             Launch((Game)tile.DataContext, tile);
         }
 
         internal bool ShortcutNeedsLibrary(Game game, LaunchProfile profile)
         {
+            if (game.IsOpening || pending.ContainsKey(game)) return false;
             return preferences.ConfirmLaunch || (profile?.Executable != null
                 ? !System.IO.File.Exists(profile.Executable)
                 : game.IsInstalled == false && !game.Playing);
@@ -587,25 +620,35 @@ namespace GameShelf
         internal void LaunchFromShortcutProfile(Game game, LaunchProfile profile)
         {
             if (QuitLayer.Visibility == Visibility.Visible || !Games.Contains(game)) return;
+            if (CancelPendingLaunch(game)) return;
             if (!game.Playing && preferences.ConfirmLaunch && panelOpen)
             {
                 AnnounceError("Close the current panel before launching with a shortcut.");
                 return;
             }
-            if (profile == null) LaunchChoice(game, null);
-            else PlayInstance(game, profile, null);
+            if (profile == null && !game.HasVanillaLaunch) profile = PreferredInstance(game);
+            if (profile == null) LaunchChoice(game, null, rememberInstance: true);
+            else PlayInstance(game, profile, null, rememberInstance: true);
         }
 
         private void Launch(Game game, Button tile = null)
         {
+            if (massEditMode && tile != null && visible.Contains(tile)) return;
+            if (CancelPendingLaunch(game)) return;
+            if (!game.Playing && game.Settings.LaunchProfiles.Any() &&
+                !preferences.RememberInstanceWithoutPrompt.Contains(game.Id))
+            {
+                OpenInstanceChooser(game, tile);
+                return;
+            }
             var instance = PreferredInstance(game);
-            if (instance == null) LaunchChoice(game, null, tile);
-            else PlayInstance(game, instance, tile);
+            if (instance == null) LaunchChoice(game, null, tile, rememberInstance: true);
+            else PlayInstance(game, instance, tile, rememberInstance: true);
         }
 
         private async void LaunchChoice(Game game, LaunchProfile profile, Button tile = null, bool rememberInstance = false)
         {
-            if (pending.ContainsKey(game)) return;
+            if (CancelPendingLaunch(game)) return;
             if (game.Playing && ResumeGame != null)
             {
                 try
@@ -653,14 +696,25 @@ namespace GameShelf
                 return;
             lastClick[game] = now;
             if (!game.IsWebsite) game.ExpectSession(profile);
-            var attempt = new PendingLaunch { Number = ++latestRequest, Deadline = now + LaunchTimeoutMilliseconds };
+            bool minecraftModpack = IsMinecraftProviderProfile(profile);
+            bool modded = minecraftModpack || profile?.ThunderstoreProfileDirectory != null || profile?.ModProvider != null;
+            var attempt = new PendingLaunch { Number = ++latestRequest, Profile = profile,
+                ShowProgress = modded, Deadline = now + (modded ? MinecraftModpackTimeoutMilliseconds : LaunchTimeoutMilliseconds) };
             pending.Add(game, attempt);
-            game.SetLaunching(true);
+            game.SetLaunching(true, profile);
+            if (modded) moddedLaunches.Add(game);
             UpdateLaunchWatch();
             UiMotion.SettleLaunch(tile);
             TileLaunchCue.Play(tile, preferences.Appearance);
-            Announce("Opening " + game.Name + "\u2026");
+            Announce(minecraftModpack ? "Opening " + profile.Name + " via " + profile.ModProvider + "… Modpacks may take a few minutes." :
+                "Opening " + game.Name + "\u2026");
             PlayUiSound(UiCue.Launch);
+            CancellationToken cancellation = attempt.Cancellation.Token;
+            Action<LaunchStage> report = modded ? new Action<LaunchStage>(stage => Dispatcher.BeginInvoke(
+                DispatcherPriority.Normal, new Action(() =>
+                {
+                    if (pending.TryGetValue(game, out var current) && ReferenceEquals(current, attempt)) game.SetLaunchStage(stage);
+                }))) : null;
 
             // A storefront may take time to start. Keep input responsive while Windows handles the request.
             var thread = new Thread(delegate()
@@ -668,8 +722,9 @@ namespace GameShelf
                 Exception failure = null;
                 try
                 {
+                    cancellation.ThrowIfCancellationRequested();
                     if (profile == null) launch(game);
-                    else LaunchGameProfile(game, profile);
+                    else LaunchGameProfile(game, profile, cancellation, report);
                 }
                 catch (Exception error)
                 {
@@ -681,10 +736,25 @@ namespace GameShelf
                     if (failure != null)
                     {
                         game.ClearExpectedSession();
-                        FinishLaunch(game, LaunchFailureMessage(game, profile, failure), error: true);
+                        string message = LaunchFailureMessage(game, profile, failure);
+                        if (profile != null && (failure is ModdedSetupException || profile.ModProvider != null || profile.ThunderstoreProfileDirectory != null) && attempt.Number == latestRequest)
+                        {
+                            FinishLaunch(game, message);
+                            if (!IsVisible) Show();
+                            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                            Activate();
+                            ShowModdedSetupHelp(game, profile, tile, failure);
+                        }
+                        else FinishLaunch(game, message, error: true);
                         return;
                     }
                     attempt.RequestSent = true;
+                    if (attempt.ShowProgress && game.Launching && !game.Playing)
+                    {
+                        game.ExpectSession(profile);
+                        attempt.Deadline = clock.ElapsedMilliseconds + MinecraftModpackTimeoutMilliseconds;
+                        UpdateLaunchWatch();
+                    }
                     if (rememberInstance) RememberInstance(game, profile);
                     if (game.IsWebsite)
                     {
@@ -693,17 +763,27 @@ namespace GameShelf
                     }
                     else if (game.Playing) FinishLaunch(game, game.Name + " is running.");
                     else if (!game.Launching) FinishLaunch(game);
-                    if (preferences.QuitAfterLaunch) QuitRequested?.Invoke();
-                    else if (preferences.MinimizeAfterLaunch)
-                    {
-                        if (QuitLayer.Visibility == Visibility.Visible) DismissQuit();
-                        Hide();
-                    }
+                    if (!attempt.ShowProgress) ApplyAfterLaunchBehavior();
                 }));
             });
             thread.SetApartmentState(ApartmentState.STA);
             thread.IsBackground = true;
             thread.Start();
+        }
+
+        private void ApplyAfterLaunchBehavior()
+        {
+            if (preferences.QuitAfterLaunch) QuitRequested?.Invoke();
+            else if (preferences.MinimizeAfterLaunch)
+            {
+                if (QuitLayer.Visibility == Visibility.Visible) DismissQuit();
+                Hide();
+            }
+        }
+
+        private void CancelModdedLaunchClick(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button button && button.DataContext is Game game) CancelPendingLaunch(game);
         }
 
         private static string LaunchFailureMessage(Game game, LaunchProfile profile, Exception error)
@@ -731,10 +811,19 @@ namespace GameShelf
             {
                 var game = entry.Key;
                 string tracking = game.Settings.TrackingExecutable;
-                string message = tracking == null
+                string message = entry.Value.Profile?.CurseForgeProfileDirectory != null
+                    ? "Minecraft hasn't opened yet. In CurseForge, select Use CurseForge launcher, sign in, and check the launch progress."
+                    : IsMinecraftProviderProfile(entry.Value.Profile)
+                    ? "Minecraft hasn't opened a game window yet. Check " + entry.Value.Profile.ModProvider + " for launch progress or errors."
+                    : tracking == null
                     ? "Couldn't detect " + game.Name + " running. Choose a tracking executable in Edit App if this keeps happening."
                     : "Couldn't detect " + game.Name + " running. Verify that " + Path.GetFileName(tracking) + " starts with the game.";
-                FinishLaunch(game, message, error: true, keepDispatch: true);
+                entry.Value.Cancellation.Cancel();
+                game.CancelOpening();
+                lastClick.Remove(game);
+                FinishLaunch(game, message, error: true);
+                if (entry.Value.Profile?.CurseForgeProfileDirectory != null && entry.Value.Number == latestRequest && IsVisible && WindowState != WindowState.Minimized)
+                    ShowModdedSetupHelp(game, entry.Value.Profile, null, new ModdedSetupException(message));
             }
             UpdateLaunchWatch();
         }
@@ -752,27 +841,51 @@ namespace GameShelf
         private void FinishLaunch(Game game, string message = null, bool error = false, bool keepDispatch = false)
         {
             if (!pending.TryGetValue(game, out PendingLaunch attempt)) return;
-            if (!keepDispatch || attempt.RequestSent) pending.Remove(game);
+            bool finishedModpack = attempt.ShowProgress && attempt.RequestSent && game.Playing && !attempt.Cancellation.IsCancellationRequested;
+            if (!keepDispatch || attempt.RequestSent)
+            {
+                pending.Remove(game);
+                attempt.Cancellation.Dispose();
+            }
             game.SetLaunching(false);
+            if (attempt.ShowProgress) moddedLaunches.Remove(game);
             UpdateLaunchWatch();
-            if (message != null && attempt.Number == latestRequest) Announce(message);
+            if (message != null && attempt.Number == latestRequest) SetStatus(message, error);
             if (error)
             {
                 if (!IsVisible || WindowState == WindowState.Minimized) HiddenLaunchError?.Invoke(message);
                 ShowErrorToast(message);
             }
+            else if (finishedModpack) ApplyAfterLaunchBehavior();
+        }
+
+        internal bool CancelPendingLaunch(Game game)
+        {
+            if (!pending.TryGetValue(game, out PendingLaunch attempt) && !game.IsOpening) return false;
+            attempt?.Cancellation.Cancel();
+            game.CancelOpening();
+            FinishLaunch(game);
+            lastClick.Remove(game);
+            Announce("Cancelled launch of " + game.Name + ".");
+            return true;
         }
 
         internal void Announce(string message)
         {
-            Status.Text = message;
+            SetStatus(message, false);
+        }
+
+        private void SetStatus(string message, bool error)
+        {
+            if (error) AppError.Write(Status, message);
+            else Status.Text = message;
             var peer = UIElementAutomationPeer.FromElement(Status);
             if (peer != null) peer.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         }
 
-        private void AnnounceError(string message)
+        internal void AnnounceError(string message)
         {
-            Announce(message);
+            SetStatus(message, true);
             ShowErrorToast(message);
         }
 

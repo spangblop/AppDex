@@ -86,8 +86,8 @@ namespace GameShelf
             catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException ||
                 error is IOException || error is SerializationException)
             {
-                status.Text = "Couldn't load update history. " +
-                    (error is OperationCanceledException ? "The request timed out." : error.Message);
+                AppError.Write(status, "Couldn't load update history. " +
+                    (error is OperationCanceledException ? "The request timed out." : error.Message));
             }
             finally { refresh.IsEnabled = true; }
         }

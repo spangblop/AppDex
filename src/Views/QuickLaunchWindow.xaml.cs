@@ -16,7 +16,15 @@ namespace GameShelf
     public partial class QuickLaunchWindow : Window
     {
         private Game[] library = Array.Empty<Game>();
-        private readonly Action<Game> launch;
+        private readonly Action<Game, LaunchProfile> launch;
+        private readonly Func<Game, bool> cancelLaunch;
+        private readonly Func<Game, LaunchProfile> preferredInstance;
+        private readonly Func<Game, bool> askInstance;
+        private readonly Action<Game, bool> setAskInstance;
+        private readonly Func<Game, string> defaultInstanceId;
+        private readonly Action<Game, string> setDefaultInstance;
+        private readonly Func<Game, LaunchProfile, string> instanceBadge;
+        private Game instanceGame;
         private readonly Action openAppDex;
         private readonly Action customize;
         private readonly Func<Game, Task<bool>> quit;
@@ -32,12 +40,37 @@ namespace GameShelf
         private bool closing, hiding, keepWarm, resultsDirty;
         private int presentation;
 
-        internal QuickLaunchWindow(IEnumerable<Game> library, Action<Game> launch, Action openAppDex,
+        private sealed class InstanceOption : INotifyPropertyChanged
+        {
+            internal LaunchProfile Profile;
+            public string Name { get; set; }
+            public string Provider { get; set; }
+            private string badge;
+            public string Badge
+            {
+                get => badge;
+                set { if (badge != value) { badge = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Badge))); } }
+            }
+            public ImageSource Artwork { get; set; }
+            public ImageSource ProviderLogo { get; set; }
+            public event PropertyChangedEventHandler PropertyChanged;
+        }
+
+        internal QuickLaunchWindow(IEnumerable<Game> library, Action<Game, LaunchProfile> launch, Func<Game, bool> cancelLaunch,
+            Func<Game, LaunchProfile> preferredInstance, Func<Game, bool> askInstance, Action<Game, bool> setAskInstance,
+            Func<Game, string> defaultInstanceId, Action<Game, string> setDefaultInstance, Func<Game, LaunchProfile, string> instanceBadge, Action openAppDex,
             Action customize, QuickLaunchAppearance appearance, Func<Game, Task<bool>> quit)
         {
             this.appearance = appearance;
             manualOrder = appearance.UsesManualOrder;
             this.launch = launch;
+            this.cancelLaunch = cancelLaunch;
+            this.preferredInstance = preferredInstance;
+            this.askInstance = askInstance;
+            this.setAskInstance = setAskInstance;
+            this.defaultInstanceId = defaultInstanceId;
+            this.setDefaultInstance = setDefaultInstance;
+            this.instanceBadge = instanceBadge;
             this.openAppDex = openAppDex;
             this.customize = customize;
             this.quit = quit;
@@ -49,6 +82,27 @@ namespace GameShelf
             Launcher.CustomizeButton.Click += delegate { OpenLibrary(customize); };
             Launcher.LaunchRequested += LaunchResult;
             Launcher.QuitRequested += QuitResult;
+            Launcher.InstanceBack.Click += delegate { CloseInstancePicker(true); };
+            Launcher.InstanceAsk.Click += delegate
+            {
+                if (instanceGame != null) setAskInstance(instanceGame, Launcher.InstanceAsk.IsChecked == true);
+            };
+            Launcher.InstanceDefaultRequested += (sender, e) =>
+            {
+                if (instanceGame == null || !((sender as Button)?.DataContext is InstanceOption choice)) return;
+                e.Handled = true;
+                setDefaultInstance(instanceGame, LibraryWindow.InstanceDefaultKey(choice.Profile));
+                RefreshInstanceDefault();
+            };
+            Launcher.InstanceUseLast.Click += delegate
+            {
+                if (instanceGame == null) return;
+                setDefaultInstance(instanceGame, null);
+                RefreshInstanceDefault();
+            };
+            Launcher.InstanceResults.SelectionChanged += delegate { RefreshInstanceDefault(); };
+            Launcher.InstanceResults.PreviewMouseLeftButtonUp += SelectInstanceClick;
+            Launcher.Results.PreviewMouseRightButtonUp += ChooseInstanceClick;
             Launcher.AddHandler(Mouse.PreviewMouseDownOutsideCapturedElementEvent,
                 new MouseButtonEventHandler(DismissOutsideClick));
             Launcher.AddHandler(Mouse.LostMouseCaptureEvent, new MouseEventHandler(RefreshClickCapture), true);
@@ -86,11 +140,13 @@ namespace GameShelf
             preparedBodySize = size;
             Width = Math.Min(appearance.Width, area.Width);
             Launcher.ApplyLook(appearance, Math.Max(110, area.Height - 176), Width);
+            Launcher.InstanceResults.MaxHeight = Math.Max(110, area.Height - 200);
         }
 
         internal void Present()
         {
             ApplyLayout();
+            CloseInstancePicker(false);
             if (Launcher.Query.Text.Length != 0) Launcher.Query.Clear();
             else if (resultsDirty) RefreshResults(false);
             else if (Launcher.Results.Items.Count > 0 && Launcher.Results.SelectedIndex != 0)
@@ -134,6 +190,7 @@ namespace GameShelf
             if (!IsVisible)
             {
                 if (Mouse.Captured == Launcher) Launcher.ReleaseMouseCapture();
+                CloseInstancePicker(false);
                 return;
             }
             if (UiMotion.Speed(Launcher) > 0)
@@ -234,10 +291,21 @@ namespace GameShelf
             Launcher.Results.SelectedIndex = matches.Length == 0 ? -1 : Math.Max(0, Array.IndexOf(matches, selected));
             if (Launcher.Results.SelectedItem != null) Launcher.Results.ScrollIntoView(Launcher.Results.SelectedItem);
             Launcher.NoResults.Visibility = matches.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            Launcher.KeyHint.Text = (Launcher.Columns > 1 ? "↑ ↓ ← → Select" : "↑ ↓ Select") + "    Enter Launch    Esc Close" +
+                (matches.Any(game => game.Settings.LaunchProfiles.Any()) ? "    Right-click to choose an instance" : "");
         }
 
         private void HandleKeys(object sender, KeyEventArgs e)
         {
+            if (instanceGame != null)
+            {
+                if (e.Key == Key.Escape) CloseInstancePicker(true);
+                else if (e.Key == Key.Up || e.Key == Key.Down) MoveInstanceSelection(e.Key == Key.Down ? 1 : -1);
+                else if (e.Key == Key.Enter && !(Keyboard.FocusedElement is Button) && !Launcher.InstanceAsk.IsKeyboardFocused) ActivateInstance();
+                else return;
+                e.Handled = true;
+                return;
+            }
             switch (e.Key)
             {
                 case Key.Escape: Dismiss(); break;
@@ -263,6 +331,14 @@ namespace GameShelf
 
         internal void HandleController(ControllerCommand command)
         {
+            if (instanceGame != null)
+            {
+                if (command == ControllerCommand.Up || command == ControllerCommand.Left) MoveInstanceSelection(-1);
+                else if (command == ControllerCommand.Down || command == ControllerCommand.Right) MoveInstanceSelection(1);
+                else if (command == ControllerCommand.Select) ActivateInstance();
+                else if (command == ControllerCommand.Back || command == ControllerCommand.Search) CloseInstancePicker(true);
+                return;
+            }
             if (command == ControllerCommand.Up) MoveSelection(-Launcher.Columns);
             else if (command == ControllerCommand.Down) MoveSelection(Launcher.Columns);
             else if (command == ControllerCommand.Right)
@@ -332,14 +408,111 @@ namespace GameShelf
         {
             if (closing) return;
             Launcher.QuitStatus.SetResourceReference(TextBlock.ForegroundProperty, error ? "AppDanger" : "AppMuted");
-            Launcher.QuitStatus.Text = message;
+            if (error) AppError.Write(Launcher.QuitStatus, message);
+            else Launcher.QuitStatus.Text = message;
             Launcher.QuitStatus.Visibility = Visibility.Visible;
         }
         private void LaunchGame(Game game)
         {
             if (game == null || closing) return;
+            if (cancelLaunch(game)) { ShowQuitStatus("Cancelled launch of " + game.Name + ".", false); return; }
+            if (!game.Playing && game.Settings.LaunchProfiles.Any() && askInstance(game))
+            {
+                OpenInstancePicker(game);
+                return;
+            }
+            var profile = preferredInstance(game);
             Dismiss();
-            launch(game);
+            launch(game, profile);
+        }
+
+        private void ChooseInstanceClick(object sender, MouseButtonEventArgs e)
+        {
+            if (e.OriginalSource is DependencyObject source &&
+                ItemsControl.ContainerFromElement(Launcher.Results, source) is ListBoxItem item &&
+                item.DataContext is Game game && !game.Playing && !game.IsOpening && game.Settings.LaunchProfiles.Any())
+            {
+                e.Handled = true;
+                OpenInstancePicker(game);
+            }
+        }
+
+        private void OpenInstancePicker(Game game)
+        {
+            instanceGame = game;
+            var preferred = preferredInstance(game);
+            var profiles = (game.HasVanillaLaunch ? new LaunchProfile[] { null } : Array.Empty<LaunchProfile>())
+                .Concat(game.Settings.LaunchProfiles).ToArray();
+            var choices = profiles.Select(profile => new InstanceOption {
+                Profile = profile, Name = LibraryWindow.InstanceDisplayName(profile), Provider = profile?.ModProvider ?? (profile == null ? "Base game" : "Custom instance"),
+                Artwork = LibraryWindow.LoadProfileIcon(CurseForgeProfiles.InstanceArtwork(profile), 80) ?? game.Artwork ?? game.DefaultArtwork,
+                ProviderLogo = LibraryWindow.ModdedProviderLogo(profile?.ModProvider),
+                Badge = instanceBadge(game, profile)
+            }).ToArray();
+            Launcher.InstanceHeading.Text = game.Name;
+            Launcher.InstanceAsk.IsChecked = askInstance(game);
+            Launcher.InstanceResults.ItemsSource = choices;
+            Launcher.InstanceResults.SelectedIndex = Math.Max(0, Array.IndexOf(profiles, preferred));
+            RefreshInstanceDefault();
+            Launcher.GameResults.Visibility = Visibility.Collapsed;
+            Launcher.InstancePicker.Visibility = Visibility.Visible;
+            Launcher.InstanceResults.Focus();
+            Launcher.InstanceResults.ScrollIntoView(Launcher.InstanceResults.SelectedItem);
+        }
+
+        private void CloseInstancePicker(bool focus)
+        {
+            if (instanceGame == null) return;
+            instanceGame = null;
+            Launcher.InstancePicker.Visibility = Visibility.Collapsed;
+            Launcher.InstanceResults.ItemsSource = null;
+            Launcher.GameResults.Visibility = Visibility.Visible;
+            if (focus) Launcher.Query.Focus();
+        }
+
+        private void MoveInstanceSelection(int step)
+        {
+            var results = Launcher.InstanceResults;
+            if (results.Items.Count == 0) return;
+            results.SelectedIndex = Math.Max(0, Math.Min(results.Items.Count - 1, results.SelectedIndex + step));
+            results.ScrollIntoView(results.SelectedItem);
+            results.Focus();
+        }
+
+        private void RefreshInstanceDefault()
+        {
+            if (instanceGame == null) return;
+            string id = defaultInstanceId(instanceGame);
+            var choices = Launcher.InstanceResults.Items.Cast<InstanceOption>().ToArray();
+            foreach (var choice in choices) choice.Badge = instanceBadge(instanceGame, choice.Profile);
+            var selectedDefault = choices.FirstOrDefault(choice => LibraryWindow.InstanceDefaultKey(choice.Profile) == id);
+            Launcher.InstanceDefaultStatus.Text = "Default launch: " + (selectedDefault?.Name ?? "Last launched");
+            Launcher.InstanceUseLast.IsEnabled = id != null;
+        }
+
+        private void SelectInstanceClick(object sender, MouseButtonEventArgs e)
+        {
+            for (DependencyObject element = e.OriginalSource as DependencyObject; element != null && !(element is ListBoxItem);)
+            {
+                if (element is Button) return;
+                element = element is Visual ? VisualTreeHelper.GetParent(element) : (element as FrameworkContentElement)?.Parent;
+            }
+            if (e.OriginalSource is DependencyObject source &&
+                ItemsControl.ContainerFromElement(Launcher.InstanceResults, source) is ListBoxItem item &&
+                item.DataContext is InstanceOption choice)
+            {
+                Launcher.InstanceResults.SelectedItem = choice;
+                e.Handled = true;
+                ActivateInstance();
+            }
+        }
+
+        private void ActivateInstance()
+        {
+            var game = instanceGame;
+            if (game == null || !(Launcher.InstanceResults.SelectedItem is InstanceOption option)) return;
+            Dismiss();
+            launch(game, option.Profile);
         }
 
         private void ActivateSelection()

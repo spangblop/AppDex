@@ -8,20 +8,33 @@ namespace GameShelf
     public sealed class LibraryScrollViewer : ScrollViewer
     {
         private bool scrolling;
+        private bool horizontal;
         private double target;
 
         protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
         {
             base.OnPreviewMouseWheel(e);
-            if (ScrollableHeight <= 0) return;
-            target = Math.Max(0, Math.Min(ScrollableHeight, (scrolling ? target : VerticalOffset) - e.Delta * 0.73));
+            bool across = ScrollableHeight <= 0 && ScrollableWidth > 0;
+            if (ScrollableHeight <= 0 && !across) return;
+            StartScroll(-e.Delta * 0.73, across);
+            e.Handled = true;
+        }
+
+        internal void ScrollByHorizontal(double distance) => StartScroll(distance, true);
+
+        private void StartScroll(double distance, bool across)
+        {
+            if (scrolling && horizontal != across) Stop();
+            horizontal = across;
+            double extent = across ? ScrollableWidth : ScrollableHeight;
+            double offset = across ? HorizontalOffset : VerticalOffset;
+            target = Math.Max(0, Math.Min(extent, (scrolling ? target : offset) + distance));
             if (!scrolling)
             {
                 scrolling = true;
                 CompositionTarget.Rendering += Animate;
                 Unloaded += StopOnUnload;
             }
-            e.Handled = true;
         }
 
         protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
@@ -32,14 +45,21 @@ namespace GameShelf
 
         private void Animate(object sender, EventArgs e)
         {
-            target = Math.Min(target, ScrollableHeight);
-            double difference = target - VerticalOffset;
+            target = Math.Min(target, horizontal ? ScrollableWidth : ScrollableHeight);
+            double offset = horizontal ? HorizontalOffset : VerticalOffset;
+            double difference = target - offset;
             if (Math.Abs(difference) < 1)
             {
-                ScrollToVerticalOffset(target);
+                ScrollToOffset(target);
                 Stop();
             }
-            else ScrollToVerticalOffset(VerticalOffset + difference * 0.24);
+            else ScrollToOffset(offset + difference * 0.24);
+        }
+
+        private void ScrollToOffset(double offset)
+        {
+            if (horizontal) ScrollToHorizontalOffset(offset);
+            else ScrollToVerticalOffset(offset);
         }
 
         private void StopOnUnload(object sender, System.Windows.RoutedEventArgs e) { Stop(); }

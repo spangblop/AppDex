@@ -18,6 +18,14 @@
   <PropertyGroup Condition="'$(ManualDownload)' == 'true'">
     <DefineConstants>$(DefineConstants);APPDEX_MANUAL_DOWNLOAD</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'ReliabilityTests'">
+    <OutputType>Exe</OutputType>
+    <AssemblyName>AppDex.ReliabilityTests</AssemblyName>
+    <StartupObject>GameShelf.ReliabilityChecks</StartupObject>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'ReliabilityTests'">
+    <Compile Include="tests\ReliabilityChecks.cs" />
+  </ItemGroup>
   <ItemGroup>
     <Reference Include="System" />
     <Reference Include="Microsoft.CSharp" />
@@ -37,10 +45,17 @@
     <Reference Include="UIAutomationProvider" />
     <Compile Include="src\Views\LibraryWindow.xaml.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Organization.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.Layouts.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.Cinematic.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Drag.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.PinDrag.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Panels.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.PlayMenu.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.ModdedInstances.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.Thunderstore.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.Instances.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.CurseForge.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.ModImport.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Tools.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.WhatsNew.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Activity.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
@@ -49,6 +64,7 @@
     <Compile Include="src\Library\LibraryPreferences.cs" />
     <Compile Include="src\Library\WhatsNew.cs" />
     <Compile Include="src\Library\LibraryBackup.cs" />
+    <Compile Include="src\Library\AppDataReset.cs" />
     <Compile Include="src\Windows\AppBuild.cs" />
     <Compile Include="src\Library\PreferenceWriter.cs" />
     <Compile Include="src\Views\Controls\LibraryScrollViewer.cs" />
@@ -74,9 +90,13 @@
     <Compile Include="src\Views\Controls\LibraryArtworkBackdrop.cs" />
     <Compile Include="src\Views\Controls\TileLaunchCue.cs" />
     <Compile Include="src\Views\Controls\LaunchSpinner.cs" />
+    <Compile Include="src\Views\Controls\AppError.cs" />
     <Compile Include="src\Audio\UiSounds.cs" />
     <Compile Include="src\Audio\HoverAudio.cs" />
     <Compile Include="src\Discovery\AppDiscovery.cs" />
+    <Compile Include="src\Discovery\ThunderstoreProfiles.cs" />
+    <Compile Include="src\Discovery\CurseForgeProfiles.cs" />
+    <Compile Include="src\Discovery\ModrinthProfiles.cs" />
     <Compile Include="src\Library\Game.cs" />
     <Compile Include="src\Library\GameSearch.cs" />
     <Compile Include="src\Library\GameCatalog.cs" />
@@ -86,6 +106,7 @@
     <Compile Include="src\Views\AppEditorPane.xaml.cs"><DependentUpon>AppEditorPane.xaml</DependentUpon></Compile>
     <Compile Include="src\Library\Activity.cs" />
     <Compile Include="src\Windows\GameProcesses.cs" />
+    <Compile Include="src\Windows\MinecraftProcesses.cs" />
     <Compile Include="src\Windows\DesktopHost.cs" />
     <Compile Include="src\Windows\ReducedMemoryTray.cs" />
     <Compile Include="src\Windows\AppUpdates.cs" Condition="'$(ManualDownload)' != 'true'" />
@@ -110,7 +131,9 @@
     <Resource Include="Assets\*.jpg" />
     <Resource Include="Assets\AppDex.ico" />
     <Resource Include="Assets\AppDexMark.png" />
-    <Resource Include="Assets\WhatsNew\*.png" />
+    <Resource Include="Assets\ModProviders\*.png" />
+    <Resource Include="Assets\WhatsNew\Modded-instances.png" />
+    <Resource Include="Assets\WhatsNew\Mass-edit.png" />
     <Resource Include="Assets\secret_mask.png" />
     <EmbeddedResource Include="Assets\Sounds\*.wav">
       <LogicalName>AppDex.Sounds.%(Filename)%(Extension)</LogicalName>

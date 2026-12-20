@@ -17,6 +17,7 @@ namespace GameShelf
                 else if (panelOpen) ClosePanel();
                 else if (IsMenuOpen) CloseMenu();
                 else if (tilePlayMenuAnchor != null) CloseTilePlayMenu(restoreFocus: true);
+                else if (massEditMode) SetMassEditMode(false);
                 else if (activeGroupId != null) NavigateToLibrary();
                 return;
             }
@@ -33,9 +34,13 @@ namespace GameShelf
             {
                 if (focused is CheckBox toggle && toggle.IsEnabled) toggle.IsChecked = toggle.IsChecked != true;
                 else if (focused is ButtonBase button && button.IsEnabled)
-                    button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button));
+                {
+                    if ((IsCinematic || IsWorkshop) && button is Button card && visible.Contains(card) && card.DataContext is Game game)
+                        Launch(game, card);
+                    else button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button));
+                }
                 else if (focused is ComboBox picker && picker.IsEnabled) picker.IsDropDownOpen = !picker.IsDropDownOpen;
-                else if (Shell.IsEnabled && !IsMenuOpen) (visible.FirstOrDefault() ?? easterEggTile)?.Focus();
+                else if (Shell.IsEnabled && !IsMenuOpen) (visible.FirstOrDefault() ?? moddedInstanceAddButton ?? easterEggTile)?.Focus();
                 return;
             }
 
@@ -54,14 +59,15 @@ namespace GameShelf
                 (Keyboard.FocusedElement as FrameworkElement)?.BringIntoView();
                 return;
             }
-            if (Shell.IsEnabled && !IsMenuOpen && !Covers.Children.OfType<Button>().Any(tile => tile.IsKeyboardFocusWithin))
-                (visible.FirstOrDefault() ?? easterEggTile)?.Focus();
+            if (Shell.IsEnabled && !IsMenuOpen && !Covers.Children.OfType<Button>().Any(tile => tile.IsKeyboardFocusWithin) &&
+                moddedInstanceTile?.IsKeyboardFocusWithin != true)
+                (visible.FirstOrDefault() ?? moddedInstanceAddButton ?? easterEggTile)?.Focus();
         }
 
         private bool MoveBetweenCards(FocusNavigationDirection direction)
         {
-            var cards = Covers.Children.OfType<Button>().Concat(Pinned.Children.OfType<Button>())
-                .Where(button => button.IsVisible && button.IsEnabled).ToArray();
+            var cards = new[] { moddedInstanceAddButton }.Concat(moddedProviderCards.Select(card => card.Button)).Concat(Covers.Children.OfType<Button>()).Concat(Pinned.Children.OfType<Button>())
+                .Where(button => button != null && button.IsVisible && button.IsEnabled && button.IsHitTestVisible).ToArray();
             var current = cards.FirstOrDefault(button => button.IsKeyboardFocusWithin);
             if (current == null) return false;
             bool horizontal = direction == FocusNavigationDirection.Left || direction == FocusNavigationDirection.Right;

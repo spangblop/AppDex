@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
@@ -13,6 +14,8 @@ using Microsoft.Win32;
 
 namespace GameShelf
 {
+    internal enum LaunchStage { CheckingFiles, StartingLauncher, WaitingForLauncher, SendingRequest, WaitingForGame }
+
     internal sealed class Game : INotifyPropertyChanged
     {
         public string Id { get; private set; }
@@ -21,7 +24,7 @@ namespace GameShelf
         public string Target { get { return Settings.WebUrl ?? (Custom ? Settings.Executable : defaultTarget); } }
         public string Source { get { return IsWebsite ? "Web" : SteamId != 0 ? "Steam" : Settings.EpicUri != null ? "Epic Games" : "Windows"; } }
         public bool IsWebsite => Settings.WebUrl != null;
-        public string SourceStatus { get { return Launching ? Source + " · Opening" : Playing ? Source + " · Playing" :
+        public string SourceStatus { get { return IsOpening ? (openingProvider ?? Source) + (WaitingForMinecraft ? " · Loading" : " · Opening") : Playing ? Source + " · Playing" :
             IsInstalled == false ? "Not installed" : Source; } }
         public uint SteamId { get { uint id; return defaultTarget != null && defaultTarget.StartsWith("steam://", StringComparison.Ordinal) &&
             uint.TryParse(defaultTarget.Split('/').Last(), out id) ? id : 0; } }
@@ -33,19 +36,68 @@ namespace GameShelf
         internal bool HasArtwork => artwork != null;
         public long Launches { get; private set; }
         public long PlayTicks { get; private set; }
+        public string PlaytimeText => FormatPlaytime(PlayTicks);
+        public string LastPlayedText { get; private set; } = "—";
+        public string LastPlayedTime { get; private set; } = "";
         public bool Playing { get; private set; }
         public bool Launching { get; private set; }
+        private bool managedRuntimeLoading;
+        private bool suppressManagedRuntimeLoading;
+        private string openingProvider;
+        private string openingInstance;
+        private LaunchStage? openingStage;
+        public bool IsOpening => Launching || managedRuntimeLoading;
+        private bool WaitingForMinecraft => managedRuntimeLoading && (!openingStage.HasValue || openingStage == LaunchStage.WaitingForGame);
+        public string OpeningStatus
+        {
+            get
+            {
+                if (WaitingForMinecraft) return "Loading Minecraft…";
+                switch (openingStage)
+                {
+                    case LaunchStage.CheckingFiles: return "Checking instance…";
+                    case LaunchStage.StartingLauncher: return "Starting " + (openingProvider ?? "launcher") + "…";
+                    case LaunchStage.WaitingForLauncher: return "Waiting for " + (openingProvider ?? "launcher") + "…";
+                    case LaunchStage.SendingRequest: return "Sending launch request…";
+                    case LaunchStage.WaitingForGame: return "Waiting for the game…";
+                    default: return openingProvider == null ? "Opening…" : "Opening via " + openingProvider + "…";
+                }
+            }
+        }
+        public string OpeningDetail
+        {
+            get
+            {
+                if (WaitingForMinecraft) return "Minecraft is running. Waiting for its game window to finish loading.";
+                switch (openingStage)
+                {
+                    case LaunchStage.CheckingFiles: return "Finding the selected instance and its launch files.";
+                    case LaunchStage.StartingLauncher: return "Opening the mod launcher in the background.";
+                    case LaunchStage.WaitingForLauncher: return "Waiting for the launcher to finish loading its modpack library.";
+                    case LaunchStage.SendingRequest: return "Handing the selected instance to its launcher.";
+                    case LaunchStage.WaitingForGame: return "Launch request sent. Large modpacks may take a few minutes to open.";
+                    default: return "Preparing to launch.";
+                }
+            }
+        }
+        public string OpeningInstance => openingInstance;
+        internal bool HasManagedMinecraftProfiles => Settings.LaunchProfiles.Any(profile =>
+            profile.CurseForgeProfileDirectory != null || profile.ModrinthProfileDirectory != null);
         public string LiveSession { get; private set; }
-        public string ActiveInstanceName => Settings.LaunchProfiles.FirstOrDefault(profile => profile.InstanceId == preferredInstanceId)?.Name ??
-            (Settings.LaunchProfiles.Any() ? "Vanilla" : null);
+        internal bool HasVanillaLaunch => !HasManagedMinecraftProfiles ||
+            !(ModrinthProfiles.IsLauncherExecutable(Settings.Executable) || string.Equals(Path.GetFileNameWithoutExtension(Settings.Executable), "CurseForge", StringComparison.OrdinalIgnoreCase));
+        public string ActiveInstanceName => Playing && currentSessionInstance != null && Settings.LaunchProfiles.Any() ? currentSessionInstance :
+            Settings.LaunchProfiles.FirstOrDefault(profile => profile.InstanceId == preferredInstanceId)?.Name ??
+            (Settings.LaunchProfiles.Any() ? HasVanillaLaunch ? "Vanilla" : Settings.LaunchProfiles.First().Name : null);
         private string preferredInstanceId;
+        private string currentSessionInstance;
         private string expectedSessionProfile;
         private DateTime expectedProfileUntil;
         internal string RequestedSessionProfile => expectedProfileUntil >= DateTime.UtcNow ? expectedSessionProfile : null;
         public bool? IsInstalled { get; private set; }
         public string Statistics { get; private set; }
         public string PlatformStatus { get; private set; }
-        public string AccessibleName { get { return Launching ? "Opening " + Name :
+        public string AccessibleName { get { return IsOpening ? "Cancel launch of " + Name :
             IsInstalled == false && !Playing ? Name + ", not installed" :
             "Play " + Name + (ActiveInstanceName == null ? "" : " (" + ActiveInstanceName + ")"); } }
         public string EditName { get { return "Edit " + Name; } }
@@ -227,11 +279,46 @@ namespace GameShelf
             Changed(nameof(AccessibleName));
         }
 
-        internal void SetLaunching(bool launching)
+        internal void SetLaunching(bool launching, LaunchProfile profile = null)
         {
             if (Launching == launching) return;
             Launching = launching;
+            openingProvider = launching ? profile?.ModProvider : null;
+            openingInstance = launching ? profile?.Name : null;
+            openingStage = launching && profile?.ModProvider != null ? (LaunchStage?)LaunchStage.CheckingFiles : null;
             Changed("Launching");
+            NotifyOpeningChanged();
+        }
+
+        internal void SetLaunchStage(LaunchStage stage)
+        {
+            if (!Launching || openingStage == stage) return;
+            openingStage = stage;
+            NotifyOpeningChanged();
+        }
+
+        internal void SetManagedRuntimeLoading(bool loading)
+        {
+            loading = loading && !suppressManagedRuntimeLoading;
+            if (managedRuntimeLoading == loading) return;
+            managedRuntimeLoading = loading;
+            NotifyOpeningChanged();
+        }
+
+        internal void CancelOpening()
+        {
+            suppressManagedRuntimeLoading = true;
+            SetLaunching(false);
+            SetManagedRuntimeLoading(false);
+            ClearExpectedSession();
+        }
+
+        private void NotifyOpeningChanged()
+        {
+            Changed(nameof(IsOpening));
+            Changed(nameof(OpeningStatus));
+            Changed(nameof(OpeningInstance));
+            Changed(nameof(OpeningDetail));
             Changed("SourceStatus");
             Changed("AccessibleName");
         }
@@ -246,6 +333,7 @@ namespace GameShelf
 
         public void UpdateStatistics(long launches, long ticks, bool active)
         {
+            if (active) suppressManagedRuntimeLoading = false;
             bool launchCountChanged = Launches != launches;
             Launches = launches;
             PlayTicks = ticks;
@@ -253,18 +341,31 @@ namespace GameShelf
             {
                 Playing = active;
                 Changed(nameof(Playing));
+                Changed(nameof(ActiveInstanceName));
                 Changed("SourceStatus");
                 Changed("AccessibleName");
             }
             if (launchCountChanged) Changed(nameof(Launches));
             string summary = string.Format("{0:N0} {1}  ·  {2}", launches, launches == 1 ? "launch" : "launches", FormatPlaytime(ticks));
-            if (Statistics != summary) { Statistics = summary; Changed("Statistics"); }
+            if (Statistics != summary) { Statistics = summary; Changed("Statistics"); Changed(nameof(PlaytimeText)); }
             string platform = active ? Platform + "  ·  PLAYING" : Platform;
             if (PlatformStatus != platform) { PlatformStatus = platform; Changed("PlatformStatus"); }
         }
 
         internal void UpdatePlaySession(GameActivity activity)
         {
+            string instance = activity?.Current?.Profile;
+            if (instance == "Default") instance = "Vanilla";
+            if (currentSessionInstance != instance)
+            {
+                currentSessionInstance = instance;
+                Changed(nameof(ActiveInstanceName));
+                Changed(nameof(AccessibleName));
+            }
+            string date = activity?.LastPlayed > 0 ? new DateTime(activity.LastPlayed, DateTimeKind.Utc).ToLocalTime().ToString("MMM d, yyyy") : "—";
+            if (LastPlayedText != date) { LastPlayedText = date; Changed(nameof(LastPlayedText)); }
+            string time = activity?.LastPlayed > 0 ? new DateTime(activity.LastPlayed, DateTimeKind.Utc).ToLocalTime().ToString("t") : "";
+            if (LastPlayedTime != time) { LastPlayedTime = time; Changed(nameof(LastPlayedTime)); }
             string text = "";
             if (activity?.Current != null)
             {
@@ -279,8 +380,9 @@ namespace GameShelf
 
         internal void ExpectSession(LaunchProfile profile)
         {
+            suppressManagedRuntimeLoading = false;
             expectedSessionProfile = profile?.Name ?? "Default";
-            expectedProfileUntil = DateTime.UtcNow.AddSeconds(25);
+            expectedProfileUntil = DateTime.UtcNow.AddSeconds(profile?.CurseForgeProfileDirectory != null || profile?.ModrinthProfileDirectory != null ? 300 : 25);
         }
 
         internal void ClearExpectedSession() => expectedSessionProfile = null;
@@ -341,6 +443,20 @@ namespace GameShelf
                 return StartInfo(game, game.Settings);
             }
             arguments = profile.Arguments;
+            if (profile.CurseForgeProfileDirectory != null)
+                return CurseForgeProfiles.StartInfo(profile);
+            if (profile.ModrinthProfileDirectory != null)
+                return ModrinthProfiles.StartInfo(profile);
+            if (profile.ThunderstoreProfileDirectory != null)
+            {
+                ThunderstoreProfiles.VerifyLaunch(profile);
+                if (game.SteamId != 0 || game.Settings.EpicUri != null)
+                {
+                    var steamSettings = game.Settings.Copy();
+                    steamSettings.Arguments = arguments;
+                    return StartInfo(game, steamSettings);
+                }
+            }
             if (!string.IsNullOrWhiteSpace(profile.Executable))
                 return new ProcessStartInfo(profile.Executable, arguments ?? "") {
                     WorkingDirectory = Path.GetDirectoryName(profile.Executable), UseShellExecute = true };
@@ -349,16 +465,30 @@ namespace GameShelf
             return StartInfo(game, settings);
         }
 
-        internal static void LaunchUsingProfile(Game game, LaunchProfile profile)
+        internal static void LaunchUsingProfile(Game game, LaunchProfile profile, CancellationToken cancellation = default, Action<LaunchStage> report = null)
         {
+            cancellation.ThrowIfCancellationRequested();
+            report?.Invoke(LaunchStage.CheckingFiles);
             var info = ProfileStartInfo(game, profile, out string arguments);
             if (info != null)
             {
+                string launcher = profile?.ModrinthProfileDirectory != null ? info.FileName :
+                    profile?.CurseForgeProfileDirectory != null ? ModrinthProfiles.RegisteredLauncher("curseforge") :
+                    profile?.ThunderstoreProfileDirectory != null &&
+                        string.Equals(Path.GetFileName(info.FileName), "steam.exe", StringComparison.OrdinalIgnoreCase) ? info.FileName : null;
+                if (launcher != null) info.WindowStyle = ProcessWindowStyle.Minimized;
+                if (profile?.CurseForgeProfileDirectory != null) CurseForgeProfiles.PrepareLauncher(launcher, cancellation, report);
+                cancellation.ThrowIfCancellationRequested();
+                report?.Invoke(LaunchStage.SendingRequest);
                 StartLaunchTarget(info);
+                report?.Invoke(LaunchStage.WaitingForGame);
+                if (profile?.CurseForgeProfileDirectory != null) CurseForgeProfiles.MinimizeAfterLaunch(cancellation, () => game.IsOpening);
+                else if (launcher != null) GameProcesses.MinimizeLauncherOnActivation(launcher);
                 return;
             }
 
             // Activate the registered edition by identity so game updates can move its executable.
+            cancellation.ThrowIfCancellationRequested();
             var manager = (IApplicationActivationManager)new ApplicationActivationManager();
             try
             {

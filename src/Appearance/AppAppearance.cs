@@ -76,6 +76,56 @@ namespace GameShelf
             return options;
         }
 
+        internal static AppearancePreset ExperimentalLayoutPreset(LibraryLayout layout, double scale)
+        {
+            var look = Defaults();
+            string accent = DefaultAccent;
+            switch (layout)
+            {
+                case LibraryLayout.Editorial:
+                    look.Layout = 1;
+                    look.Width = 245; look.Height = 224; look.MaximumWidth = 390; look.Gap = 18;
+                    look.HeadingFont = "Georgia"; look.TileFont = "Georgia"; look.HeadingSize = 40; look.TileTitleSize = 18;
+                    look.TileCorner = 0; look.ArtworkCorner = 2; look.ControlCorner = 3; look.TileOutline = 0;
+                    look.Sidebar = 1; look.SidebarWidth = 248; look.PinHeight = 52; look.PinArtwork = 1;
+                    look.Colors = new[] { "#F4EFE6", "#F8F3EA", "#EDE6DA", "#B8AFA3", "#625B54", "#292622", "#A92E3B", "#F4EFE6", "#F4EFE6", "#FFFFFF" };
+                    look.HoverShift = 1; look.GlowBlur = 6; look.HoverGlow = .45;
+                    accent = "#2443C5";
+                    break;
+                case LibraryLayout.Workshop:
+                    look.Layout = 5;
+                    look.Width = 360; look.Height = 72; look.MaximumWidth = 720; look.Gap = 3;
+                    look.HeadingFont = "Segoe UI"; look.TileFont = "Segoe UI"; look.HeadingSize = 26; look.TileTitleSize = 15; look.TileDetailSize = 12;
+                    look.TileCorner = 2; look.ArtworkCorner = 2; look.ControlCorner = 3; look.TileOutline = 1;
+                    look.Sidebar = 0; look.SidebarWidth = 170; look.PinHeight = 48; look.PinArtwork = 1;
+                    look.Colors = new[] { "#151617", "#1C1D1F", "#272829", "#414143", "#B2B3B5", "#F4F3F1", "#FF9B9B", "#151617", "#1B1C1E", "#FFFFFF" };
+                    look.HoverShift = 0; look.HoverGlow = .25; look.GlowBlur = 4;
+                    accent = "#FF811C";
+                    break;
+                case LibraryLayout.Playground:
+                    look.Layout = 0;
+                    look.Width = 205; look.Height = 274; look.MaximumWidth = 290; look.Gap = 12;
+                    look.HeadingFont = "Arial"; look.TileFont = "Arial"; look.HeadingSize = 34; look.TileTitleSize = 20;
+                    look.TileCorner = 21; look.ArtworkCorner = 16; look.ControlCorner = 16; look.TileOutline = 0;
+                    look.Sidebar = 0; look.SidebarWidth = 102; look.PinHeight = 69; look.PinArtwork = 1;
+                    look.Colors = new[] { "#E9DFF9", "#F5EEFF", "#E4D7F8", "#CFC2E7", "#6C5C80", "#211632", "#A92E50", "#F8E9FF", "#E3D5FA", "#FFFFFF" };
+                    look.Gradient = true; look.HoverShift = 4; look.GlowBlur = 15; look.HoverGlow = .65;
+                    accent = "#6E45E6";
+                    break;
+                case LibraryLayout.Cinematic:
+                    look.Layout = 0;
+                    look.Width = 236; look.Height = 300; look.MaximumWidth = 380; look.Gap = 15;
+                    look.HeadingFont = "Arial"; look.TileFont = "Arial"; look.HeadingSize = 32; look.TileTitleSize = 24;
+                    look.TileCorner = 12; look.ArtworkCorner = 8; look.ControlCorner = 9; look.TileOutline = 1;
+                    look.Sidebar = 2; look.PinHeight = 42; look.PinArtwork = 1;
+                    look.Colors = new[] { "#0D1421", "#121D2D", "#1B2A3D", "#34465E", "#B4C3DC", "#EDF4FF", "#FFA1A1", "#101A2B", "#142032", "#FFFFFF" };
+                    look.HoverShift = 2; look.GlowBlur = 16; look.HoverGlow = .8; look.Gradient = true;
+                    accent = "#75C7FF";
+                    break;
+            }
+            return new AppearancePreset { Name = layout.ToString(), Appearance = look, Accent = accent, Scale = scale };
+        }
+
         internal static AppearanceOptions FromLegacyStyle(int previousStyle)
         {
             int index = previousStyle >= 0 && previousStyle < LegacyLooks.Length ? previousStyle : 0;
@@ -183,6 +233,7 @@ namespace GameShelf
             resources["AppCanvas"] = Canvas(look, canvas);
             Color accent = ReadColor(prefs.Accent);
             resources["AppAccent"] = Brush(accent);
+            resources["AppWorkshopSelection"] = Brush(Color.FromRgb(Blend(panel.R, accent.R, .16), Blend(panel.G, accent.G, .16), Blend(panel.B, accent.B, .16)));
             var headerTint = new LinearGradientBrush {
                 StartPoint = new Point(0, 0), EndPoint = new Point(1, 1),
                 GradientStops = new GradientStopCollection {

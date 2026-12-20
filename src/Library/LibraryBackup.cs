@@ -23,6 +23,9 @@ namespace GameShelf
             string staging = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
+                var catalog = new GameCatalog(folder);
+                if (catalog.LoadError != null) throw new InvalidDataException(catalog.LoadError);
+                ActivityBook.Load(Path.Combine(folder, "activity.json"));
                 using (var zip = ZipFile.Open(staging, ZipArchiveMode.Create))
                 {
                     using (var header = new StreamWriter(zip.CreateEntry("format.txt").Open())) header.Write(Header);
@@ -43,6 +46,14 @@ namespace GameShelf
                             if (IsProfileEntry(entry)) AddFile(zip, image, entry);
                         }
                     }
+                }
+                // Never replace a usable backup with one this version cannot restore.
+                using (var check = ZipFile.OpenRead(staging))
+                {
+                    if (!check.Entries.Any(entry => ProfileFiles.Contains(entry.FullName)))
+                        throw new InvalidDataException("There is no AppDex profile data to back up yet.");
+                    if (check.Entries.Where(entry => entry.FullName != "format.txt").Sum(entry => entry.Length) > MaxBytes)
+                        throw new InvalidDataException("The profile exceeds the 1 GB restore limit.");
                 }
                 if (File.Exists(file)) File.Replace(staging, file, null);
                 else File.Move(staging, file);
@@ -163,16 +174,25 @@ namespace GameShelf
         }
 
         private static IEnumerable<AppearanceOptions> Looks(LibraryPreferences preferences) =>
-            new[] { preferences.Appearance }.Concat(preferences.Presets.Select(preset => preset.Appearance));
+            new[] { preferences.Appearance }.Concat(preferences.Presets.Select(preset => preset.Appearance))
+                .Concat(preferences.LayoutLooks?.Values.Select(preset => preset.Appearance) ?? Enumerable.Empty<AppearanceOptions>());
 
         private static void SavePreferences(ZipArchive zip, string path)
         {
-            var preferences = LibraryPreferences.Load(path);
+            var preferences = LibraryPreferences.Load(path, strict: true);
             var wallpapers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var appearance in Looks(preferences))
             {
                 string source = appearance.BackgroundImage;
                 if (!File.Exists(source)) continue;
+                // Restored/shared wallpapers are already copied with the artwork folders.
+                string existing = WallpaperFolder + "/" + Path.GetFileName(source);
+                if (IsProfileEntry(existing) && string.Equals(Path.GetFullPath(source),
+                    Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path), existing)), StringComparison.OrdinalIgnoreCase))
+                {
+                    appearance.BackgroundImage = existing;
+                    continue;
+                }
                 if (!wallpapers.TryGetValue(source, out string name))
                 {
                     name = WallpaperFolder + "/" + Guid.NewGuid().ToString("N") + ".png";
@@ -197,7 +217,7 @@ namespace GameShelf
         {
             string file = Path.Combine(stage, "preferences.json");
             if (!File.Exists(file)) return;
-            var preferences = LibraryPreferences.Load(file);
+            var preferences = LibraryPreferences.Load(file, strict: true);
             string prefix = WallpaperFolder + "/";
             foreach (var appearance in Looks(preferences))
             {

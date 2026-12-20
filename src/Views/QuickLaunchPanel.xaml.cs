@@ -29,6 +29,7 @@ namespace GameShelf
         internal int Columns { get; private set; } = 1;
         internal event RoutedEventHandler LaunchRequested;
         internal event RoutedEventHandler QuitRequested;
+        internal event RoutedEventHandler InstanceDefaultRequested;
 
         public QuickLaunchPanel()
         {
@@ -153,5 +154,6 @@ namespace GameShelf
         private void LaunchGameClick(object sender, RoutedEventArgs e) => LaunchRequested?.Invoke(sender, e);
 
         private void QuitGameClick(object sender, RoutedEventArgs e) => QuitRequested?.Invoke(sender, e);
+        private void InstanceDefaultClick(object sender, RoutedEventArgs e) => InstanceDefaultRequested?.Invoke(sender, e);
     }
 }

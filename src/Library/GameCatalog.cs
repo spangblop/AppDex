@@ -16,6 +16,13 @@ namespace GameShelf
         [DataMember(EmitDefaultValue = false)] public string InstanceId = Guid.NewGuid().ToString("N");
         [DataMember(EmitDefaultValue = false)] public string Executable;
         [DataMember(EmitDefaultValue = false)] public string Arguments;
+        [DataMember(EmitDefaultValue = false)] public string ThunderstoreProfileDirectory;
+        [DataMember(EmitDefaultValue = false)] public string ModProvider;
+        [DataMember(EmitDefaultValue = false)] public string CurseForgeProfileDirectory;
+        [DataMember(EmitDefaultValue = false)] public string CurseForgeShortcut;
+        [DataMember(EmitDefaultValue = false)] public string ModrinthProfileDirectory;
+        [DataMember(EmitDefaultValue = false)] public string ModrinthInstanceId;
+        [DataMember(EmitDefaultValue = false)] public string ModpackArtworkPath;
         [DataMember(EmitDefaultValue = false)] public int ShortcutModifiers;
         [DataMember(EmitDefaultValue = false)] public int ShortcutKey;
         internal LaunchProfile Copy() => (LaunchProfile)MemberwiseClone();
@@ -32,6 +39,7 @@ namespace GameShelf
         [DataMember(EmitDefaultValue = false)] public string TrackingExecutable;
         [DataMember(EmitDefaultValue = false)] public ArtworkPlacement? ArtworkPlacement;
         [DataMember(EmitDefaultValue = false)] public uint SteamAppId;
+        [DataMember(EmitDefaultValue = false)] public bool SteamNameNeedsRefresh;
         [DataMember(EmitDefaultValue = false)] public bool Removed;
         [DataMember(EmitDefaultValue = false)] public string EpicUri;
         [DataMember(EmitDefaultValue = false)] public string EpicArguments;
@@ -71,7 +79,12 @@ namespace GameShelf
             var previous = new HashSet<string>(preferences.Order.Concat(preferences.Pins)
                 .Concat(preferences.Groups.Where(group => group?.Apps != null).SelectMany(group => group.Apps)));
             if (!File.Exists(PreferencesFile))
-                previous.UnionWith(ActivityBook.Load(Path.Combine(directory, "activity.json")).Games.Keys);
+            {
+                // Legacy activity is only a hint. A damaged history must not block access to Restore.
+                try { previous.UnionWith(ActivityBook.Load(Path.Combine(directory, "activity.json")).Games.Keys); }
+                catch (Exception error) when (error is IOException || error is InvalidDataException ||
+                    error is SerializationException || error is UnauthorizedAccessException || error is System.Xml.XmlException) { }
+            }
             var legacy = stock.Values.Where(game => previous.Contains(game.Id)).ToList();
             try
             {
@@ -248,6 +261,8 @@ namespace GameShelf
             draft.Name = (draft.Name ?? "").Trim();
             if (draft.Name.Length == 0) throw new ArgumentException("Enter an app name.");
             var existing = Games.FirstOrDefault(g => g.Id == draft.Id);
+            if (existing != null && !string.Equals(draft.Name, existing.Name, StringComparison.Ordinal))
+                draft.SteamNameNeedsRefresh = false;
             bool website = existing?.IsWebsite ?? draft.WebUrl != null;
             bool custom = existing == null || existing.Custom;
             draft.ArtworkPlacement = draft.ArtworkPlacement?.Normalize();
@@ -388,8 +403,14 @@ namespace GameShelf
             return AddSteam(selected, root, automatic: false);
         }
 
+        internal Game ImportSteamWithInstance(SteamTitle title, string root, LaunchProfile instance)
+        {
+            return AddSteam(new[] { title }, root, automatic: false, instance: instance).Single();
+        }
+
         internal bool SyncSteam(SteamScan scan, string root)
         {
+            bool renamed = RepairSteamNames(scan.Titles);
             bool added = AddSteam(scan.Titles, root, automatic: true).Count > 0;
             var installed = new HashSet<uint>(scan.Titles.Select(t => t.AppId));
             foreach (var game in Games.Where(g => g.SteamId != 0))
@@ -397,10 +418,35 @@ namespace GameShelf
                 if (installed.Contains(game.SteamId)) game.SetInstallation(true);
                 else if (scan.Unreadable == 0) game.SetInstallation(false);
             }
-            return added;
+            return added || renamed;
         }
 
-        private List<Game> AddSteam(IEnumerable<SteamTitle> selected, string root, bool automatic)
+        internal bool NeedsSteamNameRepair => Games.Any(game => game.SteamId != 0 &&
+            (game.Settings.SteamNameNeedsRefresh || SteamLibrary.IsPlaceholderName(game.Name, game.SteamId)));
+
+        internal bool RepairSteamNames(IEnumerable<SteamTitle> titles)
+        {
+            if (LoadError != null || !NeedsSteamNameRepair) return false;
+            var names = titles.GroupBy(title => title.AppId).ToDictionary(group => group.Key, group => group.First());
+            var updates = new Dictionary<Game, GameSettings>();
+            foreach (var game in Games.Where(game => game.SteamId != 0))
+            {
+                if (!game.Settings.SteamNameNeedsRefresh && !SteamLibrary.IsPlaceholderName(game.Name, game.SteamId)) continue;
+                if (!names.TryGetValue(game.SteamId, out SteamTitle title) || SteamLibrary.IsPlaceholderName(title.Name, game.SteamId)) continue;
+                if (game.Name == title.Name && game.Settings.SteamNameNeedsRefresh == title.NameNeedsRefresh) continue;
+                var settings = game.Settings.Copy();
+                settings.Name = title.Name;
+                settings.SteamNameNeedsRefresh = title.NameNeedsRefresh;
+                updates.Add(game, settings);
+            }
+            if (updates.Count == 0) return false;
+            var byId = updates.Values.ToDictionary(settings => settings.Id);
+            WriteEntries(saved.Select(entry => byId.TryGetValue(entry.Id, out GameSettings updated) ? updated : entry).ToList());
+            foreach (var update in updates) update.Key.Apply(update.Value, PictureLoader(update.Value.Picture));
+            return true;
+        }
+
+        private List<Game> AddSteam(IEnumerable<SteamTitle> selected, string root, bool automatic, LaunchProfile instance = null)
         {
             if (LoadError != null) throw new InvalidOperationException(LoadError);
             var additions = new List<Game>();
@@ -418,7 +464,13 @@ namespace GameShelf
             {
                 Game stock;
                 stockApps.TryGetValue(title.AppId, out stock);
-                var settings = stock == null ? new GameSettings { Id = "steam-" + title.AppId, Name = title.Name, SteamAppId = title.AppId } : stock.Settings;
+                var settings = stock == null ? new GameSettings { Id = "steam-" + title.AppId, Name = title.Name,
+                    SteamAppId = title.AppId, SteamNameNeedsRefresh = title.NameNeedsRefresh } : stock.Settings;
+                if (instance != null)
+                {
+                    settings.Profiles = new List<LaunchProfile> { instance.Copy() };
+                    ValidateProfiles(settings, null);
+                }
                 if (automatic && removed.Contains(settings.Id)) continue;
                 var game = stock ?? Game.SteamGame(settings, root);
                 game.Apply(settings, null);
@@ -447,6 +499,11 @@ namespace GameShelf
             return AddApps(choices, automatic: false);
         }
 
+        internal Game ImportAppWithInstance(ImportCandidate app, LaunchProfile instance)
+        {
+            return AddApps(new[] { app }, automatic: false, instance: instance).Single();
+        }
+
         internal bool SyncEpic(List<ImportCandidate> choices, bool complete)
         {
             bool added = AddApps(choices, automatic: true).Count > 0;
@@ -459,7 +516,7 @@ namespace GameShelf
             return added;
         }
 
-        private List<Game> AddApps(IEnumerable<ImportCandidate> choices, bool automatic)
+        private List<Game> AddApps(IEnumerable<ImportCandidate> choices, bool automatic, LaunchProfile instance = null)
         {
             if (LoadError != null) throw new InvalidOperationException(LoadError);
             var additions = new List<Game>();
@@ -497,6 +554,11 @@ namespace GameShelf
                     entries.RemoveAll(s => s.Id == settings.Id);
                 }
                 else game = item.Uri == null ? Game.CustomGame(settings) : Game.EpicGame(settings);
+                if (instance != null)
+                {
+                    settings.Profiles = new List<LaunchProfile> { instance.Copy() };
+                    ValidateProfiles(settings, null);
+                }
                 game.Apply(settings, null);
                 entries.Add(settings);
                 additions.Add(game);
@@ -549,8 +611,37 @@ namespace GameShelf
             if (picture != null && !saved.Concat(websites).Any(entry => entry.Picture == picture)) DiscardFile(PicturePath(picture));
         }
 
+        private bool importingProfiles;
+
+        // Profile imports only append games or replace settings. Keep those changes visible
+        // for duplicate checks, then commit the catalog once before returning to the UI.
+        internal void ImportProfiles(Action import)
+        {
+            if (importingProfiles) throw new InvalidOperationException("An import is already in progress.");
+            var originalEntries = saved;
+            var settings = Games.Select(game => game.Settings).ToArray();
+            try
+            {
+                importingProfiles = true;
+                import();
+                importingProfiles = false;
+                if (!ReferenceEquals(saved, originalEntries)) WriteEntries(saved);
+            }
+            catch
+            {
+                saved = originalEntries;
+                Games.RemoveRange(settings.Length, Games.Count - settings.Length);
+                for (int i = 0; i < settings.Length; i++)
+                    if (!ReferenceEquals(Games[i].Settings, settings[i]))
+                        Games[i].Apply(settings[i], PictureLoader(settings[i].Picture));
+                throw;
+            }
+            finally { importingProfiles = false; }
+        }
+
         private void WriteEntries(List<GameSettings> entries, bool website = false)
         {
+            if (importingProfiles && !website) { saved = entries; return; }
             Directory.CreateDirectory(directory);
             string target = website ? WebsitesFile : FileName;
             string temp = target + ".tmp";

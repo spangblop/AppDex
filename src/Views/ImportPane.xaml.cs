@@ -53,7 +53,7 @@ namespace GameShelf
                 var titles = catalog.NewApps(found).Select(item => new SteamTitle { Name = item.Name, Candidate = item }).ToArray();
                 Present(titles, found.Select(item => item.Target).Distinct(StringComparer.OrdinalIgnoreCase).Count());
             }
-            catch (Exception error) { Summary.Text = "Couldn't detect apps. " + error.Message; }
+            catch (Exception error) { AppError.Write(Summary, "Couldn't detect apps. " + error.Message); }
         }
 
         private void UpdateLocation()
@@ -77,14 +77,14 @@ namespace GameShelf
             {
                 if (picker.ShowDialog(new FolderOwner { Handle = new WindowInteropHelper(Window.GetWindow(this)).Handle }) != Forms.DialogResult.OK) return;
                 try { SetLocation(location.WithFolder(picker.SelectedPath)); }
-                catch (Exception error) { Summary.Text = error.Message; }
+                catch (Exception error) { AppError.Write(Summary, error.Message); }
             }
         }
 
         private void AutoDetect(object sender, RoutedEventArgs e)
         {
             try { SetLocation(new SteamLocation()); }
-            catch (Exception error) { Summary.Text = error.Message; }
+                catch (Exception error) { AppError.Write(Summary, error.Message); }
         }
 
         private void SetLocation(SteamLocation next)
@@ -125,7 +125,7 @@ namespace GameShelf
         private void OpenKeyPage(object sender, RoutedEventArgs e)
         {
             try { using (Process.Start(new ProcessStartInfo("https://steamcommunity.com/dev/apikey") { UseShellExecute = true })) { } }
-            catch (Exception error) { Summary.Text = error.Message; }
+            catch (Exception error) { AppError.Write(Summary, error.Message); }
         }
 
         private void LoadOwned(object sender, RoutedEventArgs e) { Preview(true); }
@@ -156,7 +156,7 @@ namespace GameShelf
             catch (Exception error)
             {
                 if (!request.IsCancellationRequested)
-                    Summary.Text = error is OperationCanceledException ? "Steam took too long to respond. Try again." : error.Message;
+                    AppError.Write(Summary, error is OperationCanceledException ? "Steam took too long to respond. Try again." : error.Message);
             }
             finally
             {
@@ -209,7 +209,7 @@ namespace GameShelf
                     catalog.ImportApps(selected.Select(t => t.Candidate));
                 if (Completed != null) Completed();
             }
-            catch (Exception error) { Summary.Text = "Couldn't import apps. " + error.Message; }
+            catch (Exception error) { AppError.Write(Summary, "Couldn't import apps. " + error.Message); }
         }
 
         private void Cancel(object sender, RoutedEventArgs e) { if (Closed != null) Closed(); }

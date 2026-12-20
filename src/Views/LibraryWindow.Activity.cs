@@ -30,7 +30,7 @@ namespace GameShelf
         {
             var period = new ComboBox { ItemsSource = ActivityPeriods, SelectedIndex = selectedActivityPeriod, MinHeight = 32 };
             System.Windows.Automation.AutomationProperties.SetName(period, "Activity period");
-            var export = ToolButton("Export CSV", ExportSessions);
+            var export = ToolButton("Export all sessions (CSV)", ExportSessions);
             var recap = ToolButton("Year in review", OpenYearInReview);
             var rows = new StackPanel();
             void Refresh()
@@ -118,14 +118,14 @@ namespace GameShelf
             var save = ToolButton("Save duration", () =>
             {
                 if (!int.TryParse(input.Text, out int minutes))
-                { message.Text = "Enter the session duration in whole minutes."; return; }
+                { AppError.Write(message, "Enter the session duration in whole minutes."); return; }
                 try
                 {
                     trackedActivity.AdjustSession(game.Id, session, minutes, Path.Combine(ProfileFolder, "activity.json"));
                     ShowActivity(trackedActivity);
                     OpenGamePlayHistory(game);
                 }
-                catch (Exception error) { message.Text = error.Message; }
+                catch (Exception error) { AppError.Write(message, error.Message); }
             });
             ShowPanel("Edit play session", new StackPanel { Children = {
                 ToolsNote(SessionDescription(session)),
@@ -140,15 +140,18 @@ namespace GameShelf
             if (dialog.ShowDialog(this) != true) return;
             try
             {
-                using (var writer = new StreamWriter(dialog.FileName, false, new UTF8Encoding(true)))
+                SaveActivityExport(dialog.FileName, output =>
                 {
-                    writer.WriteLine("Game,Profile,Started UTC,Ended UTC,Minutes played");
-                    foreach (var item in PlaySessions().OrderByDescending(pair => pair.Session.Start))
-                        writer.WriteLine(string.Join(",", CsvValue(item.Game.Name), CsvValue(item.Session.Profile ?? "Default"),
-                            new DateTime(item.Session.Start, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
-                            new DateTime(item.Session.End, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
-                            TimeSpan.FromTicks(item.Session.Duration).TotalMinutes.ToString("0.##", CultureInfo.InvariantCulture)));
-                }
+                    using (var writer = new StreamWriter(output, new UTF8Encoding(true), 4096, leaveOpen: true))
+                    {
+                        writer.WriteLine("Game,Profile,Started UTC,Ended UTC,Minutes played");
+                        foreach (var item in PlaySessions().OrderByDescending(pair => pair.Session.Start))
+                            writer.WriteLine(string.Join(",", CsvValue(item.Game.Name), CsvValue(item.Session.Profile ?? "Default"),
+                                new DateTime(item.Session.Start, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
+                                new DateTime(item.Session.End, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
+                                TimeSpan.FromTicks(item.Session.Duration).TotalMinutes.ToString("0.##", CultureInfo.InvariantCulture)));
+                    }
+                });
                 Announce("Playtime exported.");
             }
             catch (Exception error) { AnnounceError("Couldn't export playtime. " + error.Message); }
@@ -194,10 +197,26 @@ namespace GameShelf
                 bitmap.Render(graphic);
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                using (var file = File.Create(dialog.FileName)) encoder.Save(file);
+                SaveActivityExport(dialog.FileName, encoder.Save);
                 Announce("Year in review saved.");
             }
             catch (Exception error) { AnnounceError("Couldn't save the year in review. " + error.Message); }
+        }
+
+        private static void SaveActivityExport(string destination, Action<Stream> write)
+        {
+            string temp = Path.Combine(Path.GetDirectoryName(destination), Guid.NewGuid().ToString("N") + ".tmp");
+            try
+            {
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    write(stream);
+                    stream.Flush(true);
+                }
+                if (File.Exists(destination)) File.Replace(temp, destination, null);
+                else File.Move(temp, destination);
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
         }
 
         private static void DrawYearText(DrawingContext drawing, string text, double size, double x, double y, Brush brush) =>

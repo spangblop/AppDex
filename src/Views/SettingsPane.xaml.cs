@@ -59,14 +59,6 @@ namespace GameShelf
 
         internal void CommitAppearance() { editor.Commit(); }
 
-        internal UIElement SelectAppearanceTab()
-        {
-            SettingsTabs.SelectedItem = AppearanceTab;
-            return AppearanceTab;
-        }
-
-        internal UIElement WindowScalingControl => ResponsiveScalingToggle;
-
         internal void FocusQuickShortcut()
         {
             QuickModifiers.BringIntoView();
@@ -90,7 +82,8 @@ namespace GameShelf
             int key = modifiers == 0 ? 0 : (char)QuickKey.SelectedItem;
             string error = RegisterQuickShortcut?.Invoke(modifiers, key);
             QuickShortcutStatus.SetResourceReference(TextBlock.ForegroundProperty, error == null ? "AppMuted" : "AppDanger");
-            QuickShortcutStatus.Text = error ?? (modifiers == 0 ? "Quick Launch shortcut turned off." : "Shortcut saved.");
+            if (error != null) AppError.Write(QuickShortcutStatus, error);
+            else QuickShortcutStatus.Text = modifiers == 0 ? "Quick Launch shortcut turned off." : "Shortcut saved.";
             QuickShortcutStatus.Visibility = Visibility.Visible;
             if (error != null) return;
             preferences.QuickLaunchModifiers = modifiers;

@@ -18,6 +18,9 @@ namespace GameShelf
         private string lastDicePick;
         private bool backupBusy;
         private bool healthCheckBusy;
+        private bool massEditMode;
+        private const string BulkRemoveHint = "Click × to remove an app immediately. Press Esc to finish.";
+        private const string MassEditRemoveTag = "MassEditRemove";
         private Dictionary<string, string[]> missingExecutables = new Dictionary<string, string[]>();
         private string[] shortcutConflicts = Array.Empty<string>();
         public static readonly DependencyProperty HasMissingExecutableProperty = DependencyProperty.RegisterAttached(
@@ -32,9 +35,12 @@ namespace GameShelf
             var choices = new List<MenuChoice> {
                 new MenuChoice("Backup and restore", OpenBackupPanel),
                 new MenuChoice("Dice blacklist", OpenDiceBlacklist),
-                new MenuChoice("Activity", () => OpenActivity(null, null)),
-                new MenuChoice("Library health check", CheckLibraryHealth, toolTip: "Checks for and flags missing executable paths.")
+                new MenuChoice(massEditMode ? "Finish removing apps" : "Bulk remove…", () => SetMassEditMode(!massEditMode),
+                    massEditMode, "Quickly remove apps from the library."),
+                new MenuChoice("Library health check", CheckLibraryHealth, toolTip: "Checks for missing executable paths and shortcut conflicts.")
             };
+            if (!LayoutHeaderNav.IsVisible && !WorkshopNavigation.IsVisible)
+                choices.Insert(2, new MenuChoice("Activity", () => OpenActivity(null, null)));
             if (missingExecutables.Count != 0 && !healthCheckBusy)
                 choices.Add(new MenuChoice("Clear health highlights", () =>
                 {
@@ -43,7 +49,66 @@ namespace GameShelf
                     Announce("Library health highlights cleared.");
                 }));
             if (shortcutConflicts.Length != 0) choices.Add(new MenuChoice("Review shortcut conflicts", ShowShortcutConflicts));
-            ShowMenu(ToolsButton, null, true, choices.ToArray());
+            ShowMenu(sender as FrameworkElement ?? ToolsButton, null, true, choices.ToArray());
+        }
+
+        private void SetMassEditMode(bool enabled)
+        {
+            if (massEditMode == enabled) return;
+            if (enabled)
+            {
+                var cancel = ToolButton("Cancel", ClosePanel);
+                var start = ToolButton("Start bulk removal", () => { ClosePanel(); ApplyMassEditMode(true); });
+                ShowPanel("Bulk remove", new StackPanel { Children = {
+                    ToolsNote("Each × immediately removes the app, its instances and custom settings from AppDex. This cannot be undone. Installed files stay on your PC."),
+                    new WrapPanel { Children = { cancel, start } }
+                } }, cancel, centered: true);
+                return;
+            }
+            ApplyMassEditMode(false);
+        }
+
+        private void ApplyMassEditMode(bool enabled)
+        {
+            massEditMode = enabled;
+            CloseTilePlayMenu();
+            EndTileDrag(false);
+            pressedTile = null;
+            MassEditDone.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+            RenderLibrary();
+            Announce(enabled ? BulkRemoveHint : "Bulk removal finished.");
+        }
+
+        private void EndMassEdit(object sender, RoutedEventArgs e) => SetMassEditMode(false);
+
+        private void ConfigureMassEditTile(Button tile, Game game)
+        {
+            tile.ApplyTemplate();
+            if (!(TilePart(tile, "EditButton") is Button remove)) return;
+            remove.Tag = MassEditRemoveTag;
+            remove.Content = new TextBlock { Text = "×", FontSize = 21, FontWeight = FontWeights.Bold,
+                Foreground = Brushes.White };
+            remove.Padding = new Thickness(0);
+            remove.Background = new SolidColorBrush(Color.FromRgb(158, 42, 48));
+            remove.BorderBrush = new SolidColorBrush(Color.FromRgb(244, 118, 118));
+            remove.ToolTip = "Remove " + game.Name;
+            AutomationProperties.SetName(remove, "Remove " + game.Name);
+            if (TilePart(tile, "PlayButton") is Button play) play.Visibility = Visibility.Hidden;
+            void Refresh()
+            {
+                remove.Visibility = tile.IsMouseOver || tile.IsKeyboardFocusWithin ? Visibility.Visible : Visibility.Hidden;
+            }
+            tile.MouseEnter += delegate { Refresh(); };
+            tile.MouseLeave += delegate { Refresh(); };
+            tile.IsKeyboardFocusWithinChanged += delegate { Refresh(); };
+            Refresh();
+        }
+
+        private void RemoveDuringMassEdit(Game game)
+        {
+            if (!massEditMode || !Games.Contains(game)) return;
+            try { catalog.Remove(game); AfterRemoval(game); }
+            catch (Exception error) { AnnounceError("Couldn't remove the app. " + error.Message); }
         }
 
         private async void CheckLibraryHealth()
@@ -115,10 +180,10 @@ namespace GameShelf
             SetHasMissingExecutable(tile, missing);
             if (game != null)
             {
-                if (missing) tile.ToolTip = "Missing executable paths\n" + string.Join("\n", paths);
+                if (missing) tile.ToolTip = AppError.Message("Missing executable paths\n" + string.Join("\n", paths));
                 else tile.SetBinding(ToolTipProperty, new System.Windows.Data.Binding(nameof(Game.AccessibleName)));
             }
-            else if (group != null) tile.ToolTip = missing ? "An app in this group has a missing executable path." : "Open " + group.Name;
+            else if (group != null) tile.ToolTip = missing ? (object)AppError.Message("An app in this group has a missing executable path.") : "Open " + group.Name;
             if (missing) AutomationProperties.SetHelpText(tile, "Missing executable path");
             else tile.ClearValue(AutomationProperties.HelpTextProperty);
         }
@@ -128,6 +193,12 @@ namespace GameShelf
             var status = ToolsNote("");
             var export = ToolButton("Export backup");
             var restore = ToolButton("Restore backup");
+            string loadError = catalog.LoadError ?? preferences.LoadError;
+            if (loadError != null)
+            {
+                export.IsEnabled = false;
+                AppError.Write(status, loadError + " Export is disabled to protect existing backups.");
+            }
             export.Click += async delegate
             {
                 if (backupBusy) return;
@@ -144,7 +215,7 @@ namespace GameShelf
                     status.Text = "Backup saved.";
                     Announce(status.Text);
                 }
-                catch (Exception error) { status.Text = "Couldn't save the backup. " + error.Message; }
+                catch (Exception error) { AppError.Write(status, "Couldn't save the backup. " + error.Message); }
                 finally { backupBusy = false; export.IsEnabled = restore.IsEnabled = true; }
             };
             restore.Click += delegate
@@ -175,7 +246,7 @@ namespace GameShelf
                     await Task.Run(() => LibraryBackup.StageRestore(ProfileFolder, file));
                     QuitRequested?.Invoke();
                 }
-                catch (Exception error) { status.Text = "Couldn't restore the backup. " + error.Message; }
+                catch (Exception error) { AppError.Write(status, "Couldn't restore the backup. " + error.Message); }
                 finally { backupBusy = false; restore.IsEnabled = cancel.IsEnabled = true; }
             };
             ShowPanel("Restore AppDex backup", new StackPanel { Children = {
@@ -199,7 +270,7 @@ namespace GameShelf
             }
             catch (Exception error)
             {
-                status.Text = "Couldn't check installed games. " + error.Message;
+                AppError.Write(status, "Couldn't check installed games. " + error.Message);
                 content.Children.Add(ToolButton("Edit blacklist", OpenDiceBlacklist));
             }
         }

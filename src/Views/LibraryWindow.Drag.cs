@@ -30,7 +30,7 @@ namespace GameShelf
         {
             internal string Id;
             internal Button Source;
-            internal bool Ready, FromPins;
+            internal bool Ready, FromPins, SingleColumn;
             internal Point Anchor, Pointer, LastPosition;
             internal Size Size;
             internal double LastScroll = double.NaN;
@@ -56,6 +56,7 @@ namespace GameShelf
         {
             tile.PreviewMouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
             {
+                if (massEditMode) return;
                 var origin = e.OriginalSource as DependencyObject;
                 while (origin is Visual && origin != tile && !(origin is ButtonBase))
                     origin = VisualTreeHelper.GetParent(origin);
@@ -108,7 +109,8 @@ namespace GameShelf
             var drag = new TileDrag {
                 Id = id, Source = tile, Anchor = Page.TranslatePoint(start, tile), Pointer = start, Size = size,
                 Original = order, Projected = order, Slots = slots, Layer = layer, FromPins = fromPins,
-                Pins = new PinDragLayout(Pinned.Children.OfType<Button>().ToArray(), id),
+                SingleColumn = !slots.Skip(1).Select((slot, index) => Math.Abs(slot.Top - slots[index].Top) < .5).Any(sameRow => sameRow),
+                Pins = new PinDragLayout(Pinned.Children.OfType<Button>().ToArray(), id, IsCinematic),
                 Timing = preferences.ShowDragFrameTiming ? new DragFrameMeter() : null,
                 BaseIndices = order.Select((key, index) => new { key, index }).ToDictionary(pair => pair.key, pair => pair.index),
                 Preview = new DragAdorner(Page, image, (Brush)FindResource("AppAccentText"), preferences.Appearance.TileCorner)
@@ -166,7 +168,10 @@ namespace GameShelf
         private DropPosition FindDestination(TileDrag drag, Point pointer, Rect viewport)
         {
             if (drag.Source.DataContext is Game && PinViewport().Contains(pointer))
-                return FindPinDestination(drag.Pins, Page.TranslatePoint(pointer, Pinned).Y);
+            {
+                Point within = Page.TranslatePoint(pointer, Pinned);
+                return FindPinDestination(drag.Pins, drag.Pins.Horizontal ? within.X : within.Y);
+            }
             if (!CanReorder(drag) || !viewport.Contains(pointer)) return null;
             Point point = Page.TranslatePoint(pointer, Covers);
             int index = FindSlot(drag.Slots, point);
@@ -183,8 +188,7 @@ namespace GameShelf
                 return new DropPosition { Kind = DropKind.Group, Target = target, Slot = index,
                     Label = tiles[target].DataContext is AppGroup ? "Add to " + name : "Group with " + name };
             }
-            bool singleColumn = drag.Slots.Length < 2 || drag.Slots[0].Top != drag.Slots[1].Top;
-            bool before = singleColumn || end && !side ? y < .5 : x < .5;
+            bool before = drag.SingleColumn || end && !side ? y < .5 : x < .5;
             return new DropPosition { Kind = DropKind.Reorder, Target = target, Before = before,
                 Label = (before ? "Before " : "After ") + name };
         }
@@ -203,11 +207,13 @@ namespace GameShelf
         {
             TileDrag drag = tileDrag;
             if (drag == null || !drag.Ready) return;
-            if (drag.LastPosition == pointer && Math.Abs(drag.LastScroll - LibraryScroll.VerticalOffset) < .1 &&
-                Math.Abs(drag.LastPinScroll - PinnedScroll.VerticalOffset) < .1) return;
+            double libraryOffset = IsCinematic ? LibraryScroll.HorizontalOffset : LibraryScroll.VerticalOffset;
+            double pinOffset = IsCinematic ? PinnedScroll.HorizontalOffset : PinnedScroll.VerticalOffset;
+            if (drag.LastPosition == pointer && Math.Abs(drag.LastScroll - libraryOffset) < .1 &&
+                Math.Abs(drag.LastPinScroll - pinOffset) < .1) return;
             drag.LastPosition = pointer;
-            drag.LastScroll = LibraryScroll.VerticalOffset;
-            drag.LastPinScroll = PinnedScroll.VerticalOffset;
+            drag.LastScroll = libraryOffset;
+            drag.LastPinScroll = pinOffset;
             Rect viewport = DragViewport();
             DropPosition target = FindDestination(drag, pointer, viewport);
             if (target != null && target.Kind == DropKind.Reorder && drag.Insertion != null &&
@@ -294,9 +300,17 @@ namespace GameShelf
                         for (int i = 0, remaining = 0; i < drag.Pins.Slots.Length; i++)
                         {
                             if (i == drag.Pins.SourceIndex) continue;
-                            double y = Pinned.TranslatePoint(new Point(0, drag.Pins.Boundary(i, remaining++)), Page).Y;
-                            if (y >= pins.Top && y <= pins.Bottom)
-                                dc.DrawLine(pin, new Point(pins.Left, y), new Point(pins.Right, y));
+                            double boundary = drag.Pins.Boundary(i, remaining++);
+                            if (drag.Pins.Horizontal)
+                            {
+                                double x = Pinned.TranslatePoint(new Point(boundary, 0), Page).X;
+                                if (x >= pins.Left && x <= pins.Right) dc.DrawLine(pin, new Point(x, pins.Top), new Point(x, pins.Bottom));
+                            }
+                            else
+                            {
+                                double y = Pinned.TranslatePoint(new Point(0, boundary), Page).Y;
+                                if (y >= pins.Top && y <= pins.Bottom) dc.DrawLine(pin, new Point(pins.Left, y), new Point(pins.Right, y));
+                            }
                         }
                         dc.Pop();
                     }
@@ -402,6 +416,14 @@ namespace GameShelf
 
         private static void ScrollDuringDrag(ScrollViewer scroll, Rect viewport, Point pointer, double elapsed)
         {
+            if (scroll.ScrollableWidth > 0 && scroll.ScrollableHeight <= 0)
+            {
+                double side = Math.Min(35, viewport.Width / 2);
+                double left = pointer.X - viewport.Left, right = viewport.Right - pointer.X;
+                if (left < side) scroll.ScrollToHorizontalOffset(scroll.HorizontalOffset - (side - left) * elapsed * .021);
+                else if (right < side) scroll.ScrollToHorizontalOffset(scroll.HorizontalOffset + (side - right) * elapsed * .021);
+                return;
+            }
             if (scroll.ScrollableHeight <= 0) return;
             double edge = Math.Min(35, viewport.Height / 2);
             double top = pointer.Y - viewport.Top, bottom = viewport.Bottom - pointer.Y;
@@ -484,8 +506,9 @@ namespace GameShelf
                 AnimateOffset(translate, TranslateTransform.XProperty, offset.X, 0, 85);
                 AnimateOffset(translate, TranslateTransform.YProperty, offset.Y, 0, 85);
             }
-            Covers.Children.RemoveAt(from);
-            Covers.Children.Insert(to, drag.Source);
+            int firstGameIndex = Covers.Children.IndexOf(visible[0]);
+            Covers.Children.Remove(drag.Source);
+            Covers.Children.Insert(firstGameIndex + to, drag.Source);
             visible.RemoveAt(from);
             visible.Insert(to, drag.Source);
             visibleIds.RemoveAt(from);

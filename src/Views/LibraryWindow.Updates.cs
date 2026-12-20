@@ -230,7 +230,7 @@ namespace GameShelf
                     bool accessDenied = AppUpdateInstaller.IsAccessDenied(error);
                     string message = accessDenied ? AppUpdateInstaller.AccessDeniedHelp :
                         error is OperationCanceledException ? "The update timed out. Try again." : "Couldn't install the update. " + error.Message;
-                    status.Text = message;
+                    AppError.Write(status, message);
                     if (accessDenied)
                     {
                         var link = AppUpdateInstaller.CreateRepositoryLink();

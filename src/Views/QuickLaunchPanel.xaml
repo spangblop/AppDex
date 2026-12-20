@@ -57,6 +57,10 @@
                 ToolTip="Ask the running game to close" AutomationProperties.Name="{Binding Name, StringFormat=Quit {0}}"/>
           </Grid>
           <ControlTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsOpening}" Value="True">
+              <Setter TargetName="LaunchGame" Property="AutomationProperties.Name" Value="Cancel launch"/>
+              <Setter TargetName="LaunchGame" Property="ToolTip" Value="Click again to cancel launch"/>
+            </DataTrigger>
             <DataTrigger Binding="{Binding Playing}" Value="True">
               <Setter TargetName="QuitGame" Property="Visibility" Value="Visible"/>
             </DataTrigger>
@@ -141,7 +145,8 @@
   </UserControl.Resources>
   <Border x:Name="QuickShell" Background="{DynamicResource AppPanel}" BorderBrush="{DynamicResource AppEdge}" BorderThickness="1"
       CornerRadius="{DynamicResource QuickShellCorner}" Padding="15">
-    <StackPanel>
+    <Grid>
+    <StackPanel x:Name="GameResults">
       <DockPanel Margin="0,0,0,11">
         <Button x:Name="OpenAppDexButton" DockPanel.Dock="Right" Content="Open main window"
             Style="{DynamicResource ActionButton}" FocusVisualStyle="{x:Null}" Padding="9,4" VerticalAlignment="Center"/>
@@ -182,5 +187,61 @@
           AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource AppMuted}"/>
       <TextBlock x:Name="KeyHint" Margin="1,9,0,0" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource AppMuted}"/>
     </StackPanel>
+    <StackPanel x:Name="InstancePicker" Visibility="Collapsed">
+      <DockPanel Margin="0,0,0,9">
+        <Button x:Name="InstanceBack" DockPanel.Dock="Right" Content="‹ Back" Style="{DynamicResource ActionButton}" Padding="9,4"/>
+        <TextBlock Text="Choose instance" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      </DockPanel>
+      <TextBlock x:Name="InstanceHeading" Foreground="{DynamicResource AppMuted}" TextTrimming="CharacterEllipsis" Margin="0,0,0,9"/>
+      <ListBox x:Name="InstanceResults" AutomationProperties.Name="Launch instances" BorderThickness="0"
+          Background="Transparent" Foreground="{DynamicResource AppText}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+          <Setter Property="Margin" Value="0,0,0,4"/><Setter Property="Padding" Value="7"/>
+          <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+          <Setter Property="Template"><Setter.Value>
+            <ControlTemplate TargetType="ListBoxItem">
+              <Border x:Name="Row" Background="{DynamicResource AppBackground}" BorderThickness="1" BorderBrush="{DynamicResource AppEdge}"
+                  CornerRadius="{DynamicResource AppControlCorner}" Padding="{TemplateBinding Padding}">
+                <ContentPresenter/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AppAccentText}"/><Setter TargetName="Row" Property="Background" Value="{DynamicResource AppControl}"/></Trigger>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AppAccentText}"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value></Setter>
+        </Style></ListBox.ItemContainerStyle>
+        <ListBox.ItemTemplate><DataTemplate>
+          <DockPanel>
+            <Grid DockPanel.Dock="Left" Width="54" Height="36" Margin="0,0,9,0">
+              <local:ArtworkBorder Artwork="{Binding Artwork}" CornerRadius="5" Fit="UniformToFill"/>
+              <Image Source="{Binding ProviderLogo}" Width="17" Height="17" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2"/>
+            </Grid>
+            <Button DockPanel.Dock="Right" Click="InstanceDefaultClick" Style="{DynamicResource ActionButton}" Padding="7,2"
+                Margin="6,0,0,0" VerticalAlignment="Center" ToolTip="Set this instance as the default launch"
+                AutomationProperties.Name="{Binding Name, StringFormat=Set {0} as default}">
+              <TextBlock FontSize="15" Foreground="{DynamicResource AppAccentText}">
+                <TextBlock.Style><Style TargetType="TextBlock">
+                  <Setter Property="Text" Value="☆"/>
+                  <Style.Triggers><DataTrigger Binding="{Binding Badge}" Value="Default"><Setter Property="Text" Value="★"/></DataTrigger></Style.Triggers>
+                </Style></TextBlock.Style>
+              </TextBlock>
+            </Button>
+            <TextBlock DockPanel.Dock="Right" Text="{Binding Badge}" Foreground="{DynamicResource AppAccentText}" FontSize="10" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Text="{Binding Provider}" Foreground="{DynamicResource AppMuted}" FontSize="11"/>
+            </StackPanel>
+          </DockPanel>
+        </DataTemplate></ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock x:Name="InstanceDefaultStatus" FontSize="11" Foreground="{DynamicResource AppMuted}" Margin="0,8,0,4" TextTrimming="CharacterEllipsis"/>
+      <WrapPanel>
+        <Button x:Name="InstanceUseLast" Content="Use last launched" Style="{DynamicResource ActionButton}" Padding="9,4" Margin="0,0,0,3"/>
+      </WrapPanel>
+      <CheckBox x:Name="InstanceAsk" Style="{DynamicResource SettingSwitch}" Content="Ask next time in Quick Launch" Margin="0,9,0,0"/>
+      <TextBlock Text="↑ ↓ Select    Enter Launch    Esc Back" Foreground="{DynamicResource AppMuted}" FontSize="11" Margin="1,8,0,0"/>
+    </StackPanel>
+    </Grid>
   </Border>
 </UserControl>

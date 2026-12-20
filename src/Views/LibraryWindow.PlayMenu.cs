@@ -6,7 +6,6 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace GameShelf
@@ -72,15 +71,23 @@ namespace GameShelf
         {
             e.Handled = true;
             var button = (Button)sender;
+            if (button.DataContext is Game opening && Shell.IsEnabled && !massEditMode && CancelPendingLaunch(opening))
+            {
+                CloseTilePlayMenu();
+                return;
+            }
             if (button.DataContext is Game game && game.IsWebsite)
                 Launch(game, button.TemplatedParent as Button);
+            else if (button.DataContext is Game withInstances && withInstances.Settings.LaunchProfiles.Any() &&
+                Shell.IsEnabled && !massEditMode)
+                OpenInstanceChooser(withInstances, button.TemplatedParent as Button);
             else if (CanShowTilePlayMenu(button))
                 ShowTilePlayMenu(button, focus: true);
         }
 
         private bool CanShowTilePlayMenu(Button button) => button.IsVisible && button.IsEnabled &&
-            Shell.IsEnabled && !IsMenuOpen && tileDrag == null &&
-            button.DataContext is Game game && !game.IsWebsite;
+            !massEditMode && Shell.IsEnabled && !IsMenuOpen && tileDrag == null &&
+            button.DataContext is Game game && !game.IsOpening && !pending.ContainsKey(game) && !game.IsWebsite && !game.Settings.LaunchProfiles.Any();
 
         private void ShowTilePlayMenu(Button anchor, bool focus)
         {
@@ -169,7 +176,7 @@ namespace GameShelf
         private IEnumerable<MenuChoice> TilePlayOptions(Game game, Button tile)
         {
             var selected = PreferredInstance(game);
-            yield return new MenuChoice("Play vanilla", () => LaunchChoice(game, null, tile, rememberInstance: true), selected == null);
+            if (game.HasVanillaLaunch) yield return new MenuChoice("Play vanilla", () => LaunchChoice(game, null, tile, rememberInstance: true), selected == null);
             foreach (var profile in game.Settings.LaunchProfiles)
                 yield return new MenuChoice("Play " + profile.Name, () => PlayInstance(game, profile, tile, rememberInstance: true),
                     ReferenceEquals(profile, selected));
@@ -178,9 +185,44 @@ namespace GameShelf
             if (first != null) yield return new MenuChoice("Edit instances…", () => EditProfile(game, first, false));
         }
 
-        internal LaunchProfile PreferredInstance(Game game) =>
-            preferences.SelectedInstances.TryGetValue(game.Id, out string id)
-                ? game.Settings.LaunchProfiles.FirstOrDefault(instance => instance.InstanceId == id) : null;
+        private const string VanillaDefault = "vanilla";
+
+        internal static string InstanceDefaultKey(LaunchProfile profile) => profile?.InstanceId ?? VanillaDefault;
+
+        internal string DefaultInstanceId(Game game)
+        {
+            if (!preferences.DefaultInstances.TryGetValue(game.Id, out string id)) return null;
+            return id == VanillaDefault && game.HasVanillaLaunch || game.Settings.LaunchProfiles.Any(item => item.InstanceId == id) ? id : null;
+        }
+
+        internal void SetDefaultInstance(Game game, string id)
+        {
+            if (id == null) preferences.DefaultInstances.Remove(game.Id);
+            else if (id == VanillaDefault && game.HasVanillaLaunch || game.Settings.LaunchProfiles.Any(item => item.InstanceId == id))
+                preferences.DefaultInstances[game.Id] = id;
+            game.SetPreferredInstance(PreferredInstance(game)?.InstanceId);
+            QueuePreferences();
+        }
+
+        private LaunchProfile LastLaunchedInstance(Game game) => preferences.SelectedInstances.TryGetValue(game.Id, out string id)
+            ? game.Settings.LaunchProfiles.FirstOrDefault(item => item.InstanceId == id) : null;
+
+        internal string InstanceBadgeLabel(Game game, LaunchProfile profile)
+        {
+            if (DefaultInstanceId(game) == InstanceDefaultKey(profile)) return "Default";
+            if (profile != null ? ReferenceEquals(LastLaunchedInstance(game), profile) : game.Launches > 0 && LastLaunchedInstance(game) == null)
+                return "Last used";
+            return "";
+        }
+
+        internal LaunchProfile PreferredInstance(Game game)
+        {
+            string defaultId = DefaultInstanceId(game);
+            if (defaultId == VanillaDefault) return null;
+            var instance = defaultId == null ? LastLaunchedInstance(game) :
+                game.Settings.LaunchProfiles.FirstOrDefault(item => item.InstanceId == defaultId);
+            return instance ?? (game.HasVanillaLaunch ? null : game.Settings.LaunchProfiles.FirstOrDefault());
+        }
 
         private void RememberInstance(Game game, LaunchProfile profile)
         {
@@ -188,7 +230,7 @@ namespace GameShelf
             {
                 if (preferences.SelectedInstances.Remove(game.Id))
                 {
-                    game.SetPreferredInstance(null);
+                    game.SetPreferredInstance(PreferredInstance(game)?.InstanceId);
                     QueuePreferences();
                 }
             }
@@ -196,15 +238,15 @@ namespace GameShelf
                 game.Settings.LaunchProfiles.Any(instance => instance.InstanceId == profile.InstanceId))
             {
                 preferences.SelectedInstances[game.Id] = profile.InstanceId;
-                game.SetPreferredInstance(profile.InstanceId);
+                game.SetPreferredInstance(PreferredInstance(game)?.InstanceId);
                 QueuePreferences();
             }
         }
 
         private void PlayInstance(Game game, LaunchProfile profile, Button tile, bool rememberInstance = false)
         {
-            if (pending.ContainsKey(game)) return;
-            if (game.Playing || string.IsNullOrWhiteSpace(profile.Executable) || File.Exists(profile.Executable))
+            if (CancelPendingLaunch(game)) return;
+            if (game.Playing || IsMinecraftProviderProfile(profile) || profile.ThunderstoreProfileDirectory != null || string.IsNullOrWhiteSpace(profile.Executable) || File.Exists(profile.Executable))
                 LaunchChoice(game, profile, tile, rememberInstance);
             else
                 LocateInstanceExecutable(game, profile, tile, rememberInstance);

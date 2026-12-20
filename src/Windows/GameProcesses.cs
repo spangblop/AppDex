@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 
 namespace GameShelf
 {
@@ -21,6 +22,8 @@ namespace GameShelf
             IntPtr handle, ref uint size, StringBuilder family);
         [DllImport("kernel32.dll")] private static extern bool QueryUnbiasedInterruptTime(out long ticks);
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
         [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);
         [DllImport("user32.dll", SetLastError = true)] private static extern bool PostMessage(IntPtr window, uint message, IntPtr first, IntPtr second);
@@ -58,17 +61,36 @@ namespace GameShelf
 
         internal static IEnumerable<string> TrackingPaths(Game game)
         {
-            if (game.Settings.TrackingExecutable != null) yield return game.Settings.TrackingExecutable;
+            if (game.Settings.TrackingExecutable != null && !IsManagedLauncher(game, game.Settings.TrackingExecutable))
+                yield return game.Settings.TrackingExecutable;
             else
             {
-                if (!string.IsNullOrWhiteSpace(game.Settings.Executable)) yield return game.Settings.Executable;
+                if (game.HasVanillaLaunch && !IsManagedLauncher(game, game.Settings.Executable) && !string.IsNullOrWhiteSpace(game.Settings.Executable))
+                    yield return game.Settings.Executable;
                 foreach (var profile in game.Settings.LaunchProfiles)
-                    if (!string.IsNullOrWhiteSpace(profile.Executable)) yield return profile.Executable;
+                    if (!IsManagedLauncher(game, profile.Executable) && !string.IsNullOrWhiteSpace(profile.Executable)) yield return profile.Executable;
             }
         }
 
+        private static bool IsManagedLauncher(Game game, string path)
+        {
+            if (!game.HasManagedMinecraftProfiles || string.IsNullOrWhiteSpace(path)) return false;
+            string name = Path.GetFileNameWithoutExtension(path);
+            return ModrinthProfiles.IsLauncherExecutable(path) ||
+                string.Equals(name, "CurseForge", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "MinecraftLauncher", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "minecraft-launcher", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "minecraft", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool IsJavaRuntime(string path)
+        {
+            string name = Path.GetFileNameWithoutExtension(path);
+            return string.Equals(name, "javaw", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "java", StringComparison.OrdinalIgnoreCase);
+        }
+
         internal static bool MatchesTrackingOverride(Game game, RunningGame process) =>
-            game.Settings.TrackingExecutable == null ||
+            game.Settings.TrackingExecutable == null || IsManagedLauncher(game, game.Settings.TrackingExecutable) ||
             string.Equals(game.Settings.TrackingExecutable, process.Executable, StringComparison.OrdinalIgnoreCase);
 
         internal static bool IsRunning(string executable, int session)
@@ -100,7 +122,7 @@ namespace GameShelf
             }
         }
 
-        public static RunningGame[] Read(int session, IDictionary<string, string> custom = null)
+        public static RunningGame[] Read(int session, IDictionary<string, string> custom = null, MinecraftProcesses.Target[] minecraft = null)
         {
             var result = new List<RunningGame>();
             var customNames = new HashSet<string>((custom ?? new Dictionary<string, string>()).Keys.Select(Path.GetFileNameWithoutExtension),
@@ -111,7 +133,8 @@ namespace GameShelf
                 try
                 {
                     string name = process.ProcessName.ToLowerInvariant();
-                    bool needsPath = customNames.Contains(name) || name == "minecraft.windows" || name == "client-win64-shipping";
+                    bool managedJava = minecraft != null && minecraft.Length > 0 && (name == "java" || name == "javaw");
+                    bool needsPath = customNames.Contains(name) || name == "minecraft.windows" || name == "client-win64-shipping" || managedJava;
                     if (!needsPath && Identify(name, "", "") == null) continue;
                     if (process.SessionId != session) continue;
                     IntPtr handle = OpenProcess(0x1000, false, process.Id); // PROCESS_QUERY_LIMITED_INFORMATION
@@ -140,9 +163,13 @@ namespace GameShelf
                     string id = Identify(name, family, path);
                     if (id != null) result.Add(new RunningGame {
                         ProcessId = process.Id, GameId = id, Instance = process.Id + "/" + started, StartedUtcTicks = started, Executable = path });
-                    string customId;
-                    if (custom != null && custom.TryGetValue(path, out customId)) result.Add(new RunningGame {
-                        ProcessId = process.Id, GameId = customId, Instance = process.Id + "/" + started, StartedUtcTicks = started, Executable = path });
+                    string customId = null;
+                    if (custom != null) custom.TryGetValue(path, out customId);
+                    var modded = managedJava ? MinecraftProcesses.Match(process, path, started, customId, minecraft) : null;
+                    if (modded != null) result.Add(modded);
+                    if (customId != null && modded?.GameId != customId) result.Add(new RunningGame {
+                        ProcessId = process.Id, GameId = customId, Instance = process.Id + "/" + started, StartedUtcTicks = started, Executable = path,
+                        HasGameWindow = IsJavaRuntime(path) ? (bool?)(process.MainWindowHandle != IntPtr.Zero) : null });
                 }
                 catch (InvalidOperationException) { /* The process ended during the snapshot. */ }
                 catch (Win32Exception) { /* The process is no longer accessible. */ }
@@ -154,7 +181,8 @@ namespace GameShelf
         {
             var paths = TrackingPaths(game).Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(path => path, path => game.Id, StringComparer.OrdinalIgnoreCase);
-            var known = Read(session, paths).Where(item => item.GameId == game.Id && MatchesTrackingOverride(game, item))
+            var known = Read(session, paths, MinecraftProcesses.Capture(new[] { game })).Where(item => item.GameId == game.Id &&
+                item.HasGameWindow != false && MatchesTrackingOverride(game, item))
                 .ToLookup(item => item.ProcessId, item => item.StartedUtcTicks);
             string directory = game.Settings.TrackingExecutable != null || game.SteamId == 0 ? null :
                 SteamLibrary.FindInstalled(game.SteamId)?.Directory;
@@ -196,6 +224,28 @@ namespace GameShelf
             if (window == IntPtr.Zero) return false;
             if (IsIconic(window)) ShowWindowAsync(window, 9);
             return SetForegroundWindow(window);
+        }
+
+        internal static void MinimizeLauncherOnActivation(string executable)
+        {
+            // A running single-instance manager can activate its existing window even when started minimized.
+            // Only react briefly to that manager's foreground activation, and never touch the game window.
+            if (!File.Exists(executable)) return;
+            Task.Run(async () =>
+            {
+                var timer = Stopwatch.StartNew();
+                while (timer.ElapsedMilliseconds < 8000)
+                {
+                    IntPtr foreground = GetForegroundWindow();
+                    if (foreground != IntPtr.Zero && GetWindowThreadProcessId(foreground, out int pid) != 0 &&
+                        string.Equals(ExecutablePath(pid), executable, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!IsIconic(foreground)) ShowWindowAsync(foreground, 6); // SW_MINIMIZE
+                        return;
+                    }
+                    await Task.Delay(200).ConfigureAwait(false);
+                }
+            });
         }
 
         internal static bool RequestClose(Game game, int session)

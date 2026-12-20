@@ -157,8 +157,8 @@ namespace GameShelf
             try
             {
                 string path = GameProcesses.NormalizeTrackingPath(input);
-                if (path == null) { TrackingStatus.Text = "Choose a tracking executable first."; return; }
-                if (!File.Exists(path)) { TrackingStatus.Text = "That executable could not be found."; return; }
+                if (path == null) { AppError.Write(TrackingStatus, "Choose a tracking executable first."); return; }
+                if (!File.Exists(path)) { AppError.Write(TrackingStatus, "That executable could not be found."); return; }
                 int session;
                 using (var process = Process.GetCurrentProcess()) session = process.SessionId;
                 bool running = await Task.Run(() => GameProcesses.IsRunning(path, session));
@@ -166,17 +166,9 @@ namespace GameShelf
                     TrackingStatus.Text = running ? "Detected " + Path.GetFileName(path) + " running." :
                         Path.GetFileName(path) + " is not running.";
             }
-            catch (Exception error) { TrackingStatus.Text = error.Message; }
+            catch (Exception error) { AppError.Write(TrackingStatus, error.Message); }
             finally { CheckTrackingButton.IsEnabled = true; }
         }
-
-        internal UIElement ShowArtworkPosition()
-        {
-            ArtworkPosition.IsExpanded = true;
-            return ArtworkZoom;
-        }
-
-        internal UIElement TrackingControl => CheckTrackingButton;
 
         internal void SetArtworkPreviewFrame(Size size, Stretch fit)
         {
@@ -542,7 +534,7 @@ namespace GameShelf
 
         private void ShowError(string message)
         {
-            ErrorText.Text = message;
+            AppError.Write(ErrorText, message);
             ErrorText.Visibility = Visibility.Visible;
         }
     }

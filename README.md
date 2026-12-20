@@ -1,58 +1,91 @@
-# AppDex
+<p align="center">
+  <img src="Assets/AppDexMark.png" alt="AppDex logo" width="76">
+</p>
+<h1 align="center">AppDex</h1>
+<p align="center"><strong>One place for everything you play.</strong></p>
+<p align="center">
+  <a href="../../releases/latest"><strong>Download for Windows</strong></a> ·
+  <a href="#modded-games">Modded games</a> ·
+  <a href="#make-it-yours">Make it yours</a>
+</p>
 
-A little open-source launcher I made for Windows. I wanted one place to open everything.
+I made AppDex because I wanted to open any of my games without having to remember which launcher they were in. It's a free, open-source Windows launcher for your games, modpacks, apps and websites. Keep everything together, see what you actually spend your time playing, and set it up however you like.
 
-## What can it do?
+![AppDex 1.2.0 library with game artwork, pinned games and modded instances](docs/screenshots/library.png)
 
-- Import your installed Steam and Epic Games library and keep it up to date.
-- Search, sort, pin, and group your apps. Drag them around to set up your own layout.
-- Keep track of launch counts, playtime, and individual play sessions. You can also export your history as a CSV or look back at your year in gaming.
-- Press Alt+X to bring up Quick Launch while AppDex is running. Customize its layout and set your own shortcuts for individual games.
-- Add multiple launch instances to a game, like a vanilla setup and a modded one, with their own executables and launch arguments.
-- Change colors, fonts, tile shapes, sizes, artwork, and animations. Save your own appearance presets and share them with friends.
-- Reposition or zoom in on individual game covers, and collapse the pinned sidebar when you want more space.
-- Let the dice button pick something to play, back up your library, or check for missing executable paths.
-- Navigate with a controller and choose how AppDex behaves at startup, in the tray, or after launching a game.
+## Modded games
 
-## How to run it
+**New in 1.2.0 — Thunderstore, Modrinth and CurseForge support.**
 
-Download the Windows ZIP from [Releases](../../releases), extract it, and open `AppDex.exe`.
+Find your installed modded profiles straight from your library. Add the ones you want, or import all ready-to-launch profiles at once.
 
-## Screenshots
+![The new modded instance importer with Thunderstore, Modrinth and CurseForge](docs/screenshots/modded-intro.png)
 
-These screenshots use a sample library.
+Keep vanilla and modded setups on the same game's tile. Pick your profile when you hit Play, or set a favorite to launch by default. You can control instance prompts separately in the library and Quick Launch.
 
-### Library
+![Minecraft Java Edition instance picker with vanilla and modpack options](docs/screenshots/modded-profile.png)
 
-![AppDex 1.1.0 library showing game covers, pins, launch counts, and total playtime](docs/screenshots/library.png)
+AppDex now shows what's happening while a modpack starts, even when a launcher needs a little time to open. Some profiles require a one-time setup in their mod manager. CurseForge may open briefly to start Minecraft.
 
-### Quick Launch
+![Modded launch progress while waiting for CurseForge](docs/screenshots/modded-launch.png)
 
-Open a customizable list of anything with Alt+X, change the shortcut and layout to suit you.
+<details>
+<summary>See what importing modpacks looks like</summary>
 
-![AppDex Quick Launch with a custom tiled layout](docs/screenshots/quick-launch.png)
+![CurseForge profile browser showing launch-ready instances and setup requirements](docs/screenshots/modded-import.png)
 
-### Launch instances
+</details>
 
-Keep your modded and vanilla setups on the same game tile.
+## Jump into a game from anywhere
 
-![AppDex Edit app panel showing a Modded launch instance for Beat Saber](docs/screenshots/modded-profile.png)
+Press **Alt+X** and Quick Launch pops up over whatever you're doing. Search your library, launch a game, pick an instance, or return to the main window. Make it a tiled grid or a list, choose your own games and arrange them however you like.
 
-### Appearance
+You can also set custom launch hotkeys for individual games.
 
-Resize a tile directly in the preview and change the look of your library.
+<p align="center">
+  <img src="docs/screenshots/quick-launch.png" alt="Custom tiled Quick Launch menu" width="590">
+</p>
 
-![AppDex appearance settings with a draggable tile preview](docs/screenshots/appearance.png)
+## Make it yours
 
-### Activity
+- Drag games into pins, reorder tiles and group related games.
+- Choose your own colors, fonts, tile sizes, corners and animations.
+- Resize the tile preview directly, and crop or reposition artwork per game.
+- Save and share appearance presets.
+- Collapse the pinned sidebar, let tiles scale with the window, or show artwork in the background.
 
-See how much you've played and browse your recent sessions.
+![The interactive appearance editor with adjustable tile preview](docs/screenshots/appearance.png)
 
-![AppDex activity panel showing example play sessions](docs/screenshots/activity.png)
+There are also four experimental library layouts in Developer settings if you feel like trying something different.
 
-## Build from source
+## See what you've been playing
 
-Use Visual Studio Build Tools with MSBuild and the .NET Framework 4.8 targeting pack. Run this command in a Developer PowerShell prompt.
+Track playtime, launch counts and individual sessions, including which modded profiles you've played. Browse your activity, export your session history as a CSV, or take a look at your year in gaming.
+
+![Activity panel with example playtime and modded session history](docs/screenshots/activity.png)
+
+## A few other handy things
+
+- Automatically sync installed Steam and Epic Games titles.
+- Let the dice button pick something to play, with an option to exclude games from the draw.
+- Back up and restore your library and settings.
+- Check your library for missing executable paths, or quickly remove several entries with Bulk remove.
+- Navigate with a controller and keep hotkeys and playtime tracking running in the system tray.
+- Choose whether the app opens at Windows startup, minimizes to the tray, or closes after starting a game.
+
+## Get started
+
+1. Download the Windows ZIP from [GitHub Releases](../../releases).
+2. Extract it into a folder and open `AppDex.exe`.
+3. Turn on library sync or add your own games and apps.
+
+AppDex starts with an empty library. Steam and Epic games must be installed locally to be imported. Modded profile discovery uses your installed mod managers. For playtime tracking and global hotkeys, leave AppDex open or in the system tray.
+
+*The screenshots above use an example library, example playtimes and a simulated modpack launch state.*
+
+## Build it yourself
+
+Use Visual Studio Build Tools with MSBuild and the .NET Framework 4.8 targeting pack. From a Developer PowerShell prompt:
 
 ```powershell
 msbuild .\AppDex.csproj /p:Configuration=Release
@@ -60,3 +93,11 @@ msbuild .\AppDex.csproj /p:Configuration=Release
 
 The executable is written to `bin\Release\AppDex.exe`.
 
+To run the reliability checks with temporary profiles:
+
+```powershell
+msbuild .\AppDex.csproj /p:Configuration=ReliabilityTests
+.\bin\ReliabilityTests\AppDex.ReliabilityTests.exe
+```
+
+Made by Spangblop.
