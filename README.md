@@ -37,7 +37,7 @@ Press **Alt+X** and Quick Launch pops up over whatever you're doing. Search your
 
 You can also set custom launch hotkeys for individual games.
 
-![Quick Launch over the Windows desktop](docs/screenshots/quick-launch.png)
+![Quick Launch over the Windows desktop](docs/screenshots/quick-launch2.png)
 
 ## Fully customizable
 
