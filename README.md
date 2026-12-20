@@ -42,9 +42,7 @@ Press **Alt+X** and Quick Launch pops up over whatever you're doing. Search your
 
 You can also set custom launch hotkeys for individual games.
 
-<p align="center">
-  <img src="docs/screenshots/quick-launch.png" alt="Custom tiled Quick Launch menu" width="590">
-</p>
+![Quick Launch over the Windows desktop](docs/screenshots/quick-launch.png)
 
 ## Fully customizable
 
@@ -81,7 +79,7 @@ Track playtime, launch counts and individual sessions, including which modded pr
 
 AppDex starts with an empty library. Steam and Epic games must be installed locally to be imported. Modded profile discovery uses your installed mod managers. For playtime tracking and global hotkeys, leave AppDex open or in the system tray.
 
-*The screenshots above use an example library, example playtimes and a simulated modpack launch state.*
+*The main library and modded-launch screenshots use example library data, playtimes and a simulated modpack launch state.*
 
 ## Build it yourself
 
