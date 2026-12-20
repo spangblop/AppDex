@@ -33,7 +33,7 @@ Import profiles
 
 ## Quick launch menu
 
-Press **Alt+X** and Quick Launch pops up over whatever you're doing. Search your library, launch a game, pick an instance, or return to the main window. Make it a tiled grid or a list, choose your own games and arrange them however you like.
+Press **Alt+X** and Quick Launch pops up over whatever you're doing no matter where you are on your computer. Search your library, launch a game, pick an instance, or return to the main window. Make it a tiled grid or a list, choose your own games and arrange them however you like.
 
 You can also set custom launch hotkeys for individual games.
 
