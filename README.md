@@ -6,7 +6,7 @@
 <p align="center">
   <a href="../../releases/latest"><strong>Download for Windows</strong></a> ·
   <a href="#modded-games">Modded games</a> ·
-  <a href="#make-it-yours">Make it yours</a>
+  <a href="#make-it-yours">Fully customizable</a>
 </p>
 
 I made AppDex because I wanted to open any of my games without having to remember which launcher they were in. It's a free, open-source Windows launcher for your games, modpacks, apps and websites. Keep everything together, see what you actually spend your time playing, and set it up however you like.
@@ -17,11 +17,11 @@ I made AppDex because I wanted to open any of my games without having to remembe
 
 **New in 1.2.0 — Thunderstore, Modrinth and CurseForge support.**
 
-Find your installed modded profiles straight from your library. Add the ones you want, or import all ready-to-launch profiles at once.
+Find your installed modded profiles straight from your library. Add the ones you want, or import all ready-to-launch profiles at once. You'll Never even need to open Thunderstore or Modrinth to launch a modded instance with them. (Curseforge will unfortunately need to be opened)
 
 ![The new modded instance importer with Thunderstore, Modrinth and CurseForge](docs/screenshots/modded-intro.png)
 
-Keep vanilla and modded setups on the same game's tile. Pick your profile when you hit Play, or set a favorite to launch by default. You can control instance prompts separately in the library and Quick Launch.
+Keep vanilla and modded setups on the same game's tile. Pick your profile when you click, or set a favorite to launch by default. You can control instance prompts separately in the library and Quick Launch.
 
 ![Minecraft Java Edition instance picker with vanilla and modpack options](docs/screenshots/modded-profile.png)
 
@@ -36,7 +36,7 @@ AppDex now shows what's happening while a modpack starts, even when a launcher n
 
 </details>
 
-## Jump into a game from anywhere
+## Quick launch menu
 
 Press **Alt+X** and Quick Launch pops up over whatever you're doing. Search your library, launch a game, pick an instance, or return to the main window. Make it a tiled grid or a list, choose your own games and arrange them however you like.
 
@@ -46,7 +46,7 @@ You can also set custom launch hotkeys for individual games.
   <img src="docs/screenshots/quick-launch.png" alt="Custom tiled Quick Launch menu" width="590">
 </p>
 
-## Make it yours
+## Fully customizable
 
 - Drag games into pins, reorder tiles and group related games.
 - Choose your own colors, fonts, tile sizes, corners and animations.
