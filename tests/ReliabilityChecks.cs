@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -8,7 +9,7 @@ namespace GameShelf
     internal static class ReliabilityChecks
     {
         [STAThread]
-        private static int Main()
+        private static int Main(string[] args)
         {
             string root = Path.Combine(Path.GetTempPath(), "AppDex-checks-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
@@ -19,6 +20,7 @@ namespace GameShelf
                 CheckSessions(root);
                 CheckImports(root);
                 CheckCurseForge(root);
+                CheckFreddyEasterEgg(root, args.Length == 1 ? args[0] : null);
                 return 0;
             }
             catch (Exception error)
@@ -40,6 +42,81 @@ namespace GameShelf
             try { action(); }
             catch (T) { return; }
             throw new InvalidOperationException("Expected " + typeof(T).Name);
+        }
+
+        private sealed class FixedRoll : Random
+        {
+            private readonly int result;
+            internal int Calls;
+            internal FixedRoll(int result) { this.result = result; }
+            public override int Next(int maxValue)
+            {
+                if (maxValue != 100) throw new InvalidOperationException("The natural scare roll must use 100 possible outcomes.");
+                Calls++;
+                return result;
+            }
+        }
+
+        private static void CheckFreddyEasterEgg(string root, string personalProfile)
+        {
+            Game Custom(string name) => Game.CustomGame(new GameSettings {
+                Id = "user-" + Guid.NewGuid().ToString("N"), Name = name,
+                Executable = Path.Combine(root, "test-game.exe") });
+            var titles = new List<Game> {
+                Custom("My 5 Nights at Freddy's (modded)"), Custom("Custom Freddy’s 3"), Custom("My FNAF4 build"),
+                Custom("Freddys Fan Game"), Custom("Ultimate Custom Night")
+            };
+            Verify(!FreddyEasterEgg.IsFreddyGame(Custom("Fred's Cooking Simulator")), "Skip an unrelated custom application");
+            if (!string.IsNullOrEmpty(personalProfile))
+            {
+                string copiedProfile = Directory.CreateDirectory(Path.Combine(root, "freddy-profile")).FullName;
+                foreach (string name in new[] { "library.json", "preferences.json", "websites.json" })
+                {
+                    var source = Path.Combine(personalProfile, name);
+                    if (File.Exists(source)) File.Copy(source, Path.Combine(copiedProfile, name));
+                }
+                var catalog = new GameCatalog(copiedProfile);
+                Verify(catalog.LoadError == null, "Read the copied personal library");
+                var personal = catalog.Games.Where(game => game.Name.IndexOf("Freddy", StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
+                Verify(personal.Length > 0, "Find personal Freddy titles");
+                titles.AddRange(personal);
+            }
+
+            foreach (var game in titles)
+            {
+                Verify(FreddyEasterEgg.IsFreddyGame(game), "Match " + game.Name);
+                var book = new ActivityBook();
+                var now = DateTime.UtcNow.Ticks;
+                var sample = new[] { new RunningGame { GameId = game.Id, Instance = "test-instance", StartedUtcTicks = now } };
+                book.Observe(sample, TimeSpan.TicksPerSecond, now);
+                var launches = book.TakeNewLaunches();
+                Verify(launches.SequenceEqual(new[] { game.Id }), "Record initial session for " + game.Name);
+                int naturalHits = 0;
+                for (int value = 0; value < 100; value++)
+                {
+                    var roll = new FixedRoll(value);
+                    var prefs = new LibraryPreferences();
+                    if (FreddyEasterEgg.TryArm(prefs, book, new[] { game }, launches, roll)) naturalHits++;
+                    if (roll.Calls != 1) throw new InvalidOperationException("Expected one natural roll for " + game.Name);
+                }
+                Verify(naturalHits == 1, "Exactly one successful roll out of 100 for " + game.Name);
+                var prime = new LibraryPreferences { FreddyScarePrimed = true };
+                var noRoll = new FixedRoll(99);
+                Verify(FreddyEasterEgg.TryArm(prime, book, new[] { game }, launches, noRoll) &&
+                    prime.FreddyScareTarget == game.Id && !prime.FreddyScarePrimed && noRoll.Calls == 0, "Prime once for " + game.Name);
+                book.Observe(sample, 2 * TimeSpan.TicksPerSecond, now + TimeSpan.TicksPerSecond);
+                Verify(book.TakeNewLaunches().Length == 0, "Skip subsequent tracking samples for " + game.Name);
+
+                var path = Path.Combine(root, "freddy-pending.json");
+                prime.Save(path);
+                var reopened = LibraryPreferences.Load(path, strict: true);
+                Verify(reopened.FreddyScareTarget == game.Id && !reopened.FreddyScareSeen, "Restore pending scare for " + game.Name);
+                Verify(!FreddyEasterEgg.TryArm(reopened, book, new[] { game }, launches, new FixedRoll(0)), "Retain the pending game until completion");
+                FreddyEasterEgg.Complete(reopened, game.Id);
+                reopened.Save(path);
+                var triggered = LibraryPreferences.Load(path, strict: true);
+                Verify(triggered.FreddyScareTarget == null && triggered.FreddyScareSeen, "Consume the scare only when completed");
+            }
         }
 
         private static void CheckSettings(string root)

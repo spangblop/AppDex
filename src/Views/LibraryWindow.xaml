@@ -156,6 +156,29 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="FreddyEasterEggButton" TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="AutomationProperties.Name" Value="???"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid x:Name="TileSurface" ClipToBounds="True">
+              <Border x:Name="Frame" Background="Black" BorderBrush="{DynamicResource AppEdge}"
+                  BorderThickness="{DynamicResource AppTileOutline}" CornerRadius="{DynamicResource AppTileCorner}">
+                <local:ArtworkBorder Artwork="pack://application:,,,/AppDex;component/Assets/EasterEgg2Face.png"
+                    Fit="UniformToFill" ArtworkOpacity="1" CornerRadius="{DynamicResource AppTileCorner}"/>
+              </Border>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AppAccent}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="CoverButton" TargetType="Button">
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FontFamily" Value="{DynamicResource AppTileFont}"/>
@@ -788,24 +811,28 @@
               <Button x:Name="LayoutSettingsNav" Content="Settings" Style="{StaticResource ActionButton}" Click="OpenSettings" Background="Transparent" BorderBrush="Transparent"/>
               <Grid x:Name="HeaderSearchHost" Visibility="Collapsed" Margin="10,0,0,0"/>
             </WrapPanel>
-            <StackPanel x:Name="BrandDetails">
-              <WrapPanel>
-                <TextBlock x:Name="AppTitle" Text="AppDex" FontSize="24" FontWeight="Bold" FontFamily="{DynamicResource AppDisplayFont}" VerticalAlignment="Center"/>
-                <Grid Margin="8,2,0,2" VerticalAlignment="Center" Visibility="{Binding Visibility, ElementName=UpdateAvailableButton}">
-                  <Button x:Name="UpdateAvailableButton" Content="Update available"
-                      Style="{StaticResource ActionButton}" Visibility="Collapsed" FontSize="11"
-                      Padding="7,3" Background="{DynamicResource AppAccent}" RenderTransformOrigin="0.5,0.5"
-                      Foreground="{DynamicResource AppAccentInk}" BorderBrush="{DynamicResource AppAccent}">
-                    <Button.RenderTransform><ScaleTransform x:Name="UpdateButtonScale"/></Button.RenderTransform>
-                  </Button>
-                  <local:TileLaunchCue x:Name="UpdateRipple"/>
-                </Grid>
-              </WrapPanel>
-              <WrapPanel>
-                <TextBlock Text="by Spangblop" FontSize="11" Foreground="{DynamicResource AppMuted}" Margin="0,0,10,0"/>
-                <TextBlock x:Name="QuickLaunchHint" FontSize="11" Foreground="{DynamicResource AppMuted}" Visibility="Collapsed"/>
-              </WrapPanel>
-            </StackPanel>
+            <WrapPanel x:Name="BrandDetails" VerticalAlignment="Center">
+              <StackPanel>
+                <WrapPanel>
+                  <TextBlock x:Name="AppTitle" Text="AppDex" FontSize="24" FontWeight="Bold" FontFamily="{DynamicResource AppDisplayFont}" VerticalAlignment="Center"/>
+                  <Grid Margin="8,2,0,2" VerticalAlignment="Center" Visibility="{Binding Visibility, ElementName=UpdateAvailableButton}">
+                    <Button x:Name="UpdateAvailableButton" Content="Update available"
+                        Style="{StaticResource ActionButton}" Visibility="Collapsed" FontSize="11"
+                        Padding="7,3" Background="{DynamicResource AppAccent}" RenderTransformOrigin="0.5,0.5"
+                        Foreground="{DynamicResource AppAccentInk}" BorderBrush="{DynamicResource AppAccent}">
+                      <Button.RenderTransform><ScaleTransform x:Name="UpdateButtonScale"/></Button.RenderTransform>
+                    </Button>
+                    <local:TileLaunchCue x:Name="UpdateRipple"/>
+                  </Grid>
+                </WrapPanel>
+                <WrapPanel>
+                  <TextBlock Text="by Spangblop" FontSize="11" Foreground="{DynamicResource AppMuted}" Margin="0,0,10,0"/>
+                  <TextBlock x:Name="QuickLaunchHint" FontSize="11" Foreground="{DynamicResource AppMuted}" Visibility="Collapsed"/>
+                </WrapPanel>
+              </StackPanel>
+              <Button x:Name="FeedbackHeaderButton" Content="Feedback / Message me" Margin="14,0,0,0" Height="30" Padding="10,3"
+                  Style="{StaticResource ActionButton}" VerticalAlignment="Center" FontSize="12" Click="OpenFeedbackFromHeader"/>
+            </WrapPanel>
           </DockPanel>
           <DockPanel x:Name="StartupWarningRow" Grid.Row="2" Grid.ColumnSpan="2" Visibility="Collapsed" Margin="0,7,0,0">
             <Button x:Name="StartupWarningOk" DockPanel.Dock="Right" Style="{StaticResource ActionButton}" Content="OK"

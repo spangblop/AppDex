@@ -296,6 +296,12 @@ namespace GameShelf
                     activity.Save(activityFile);
                     lastSave = now;
                 }
+                var launches = activity.TakeNewLaunches();
+                if (catalog.LoadError == null && launches.Length > 0 && catalog.Games.Any(game => launches.Contains(game.Id) && FreddyEasterEgg.IsFreddyGame(game)))
+                {
+                    var preferences = LibraryPreferences.Load(catalog.PreferencesFile);
+                    if (FreddyEasterEgg.TryArm(preferences, activity, catalog.Games, launches)) preferences.Save(catalog.PreferencesFile);
+                }
                 if (flush) activityHandoff.Write(0, now);
                 trackingError = null;
             }

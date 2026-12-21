@@ -149,6 +149,10 @@
                 <CheckBox x:Name="EasterEggToggle" Content="Activate &quot;???&quot;" Style="{StaticResource SettingSwitch}"
                     Checked="ChangeEasterEgg" Unchecked="ChangeEasterEgg"/>
               </Border>
+              <Border x:Name="FreddyScareCard" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
+                <CheckBox x:Name="FreddyScareToggle" Content="Freddy jumpscare" Style="{StaticResource SettingSwitch}"
+                    Checked="ChangeFreddyScare" Unchecked="ChangeFreddyScare"/>
+              </Border>
             </StackPanel>
           </ScrollViewer>
           <local:ScrollEdgeFades Viewer="{Binding ElementName=BehaviorScroll}" Tint="{DynamicResource AppPanel}"/>

@@ -93,10 +93,19 @@ namespace GameShelf
                 QueuePreferences();
                 ClosePanel();
             };
-            var feedback = SmallButton("Feature request");
+            var feedback = SmallButton("Feedback");
             feedback.HorizontalAlignment = HorizontalAlignment.Left;
             feedback.Margin = new Thickness(0, 10, 0, 0);
-            feedback.Click += delegate { OpenFeatureRequest(); };
+            feedback.Click += delegate { OpenAnonymousFeedback(OpenDeveloperSettings); };
+            var primeFreddy = SmallButton(preferences.FreddyScarePrimed ? "Easter egg 2 primed" : "Prime Easter egg 2");
+            primeFreddy.HorizontalAlignment = HorizontalAlignment.Left;
+            primeFreddy.Margin = new Thickness(0, 10, 0, 0);
+            primeFreddy.Click += delegate
+            {
+                preferences.FreddyScarePrimed = true;
+                SaveFreddyScareState();
+                primeFreddy.Content = "Easter egg 2 primed";
+            };
             var reset = SmallButton("Reset app data");
             reset.HorizontalAlignment = HorizontalAlignment.Left;
             reset.Margin = new Thickness(0, 12, 0, 0);
@@ -114,7 +123,7 @@ namespace GameShelf
 #if !APPDEX_MANUAL_DOWNLOAD
                 check, status, testUpdate, history,
 #endif
-                toast, whatsNew, firstOpen, feedback, reset,
+                toast, whatsNew, firstOpen, feedback, primeFreddy, reset,
                 CreateEasterEggDeveloperToggle(feedback)
             } };
             Action refreshMemory = delegate
@@ -256,68 +265,6 @@ namespace GameShelf
             };
             rows.Unloaded += delegate { refresh.Stop(); };
             return rows;
-        }
-
-        private void OpenFeatureRequest()
-        {
-            var title = FeatureRequestField("Title", 120);
-            var details = FeatureRequestField("Describe the feature", 1500);
-            details.AcceptsReturn = true;
-            details.TextWrapping = TextWrapping.Wrap;
-            details.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            details.Height = 112;
-            var back = SmallButton("Back");
-            back.Margin = new Thickness(0, 0, 7, 5);
-            back.Click += delegate { OpenDeveloperSettings(); };
-            var review = SmallButton("Review on GitHub");
-            review.Margin = new Thickness(0, 0, 0, 5);
-            review.SetResourceReference(BackgroundProperty, "AppAccent");
-            review.SetResourceReference(ForegroundProperty, "AppAccentInk");
-            var status = DeveloperNote("");
-            status.SetResourceReference(TextBlock.ForegroundProperty, "AppDanger");
-            AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-            var fields = new StackPanel { Children = {
-                new Label { Content = "Title", Target = title }, title,
-                new Label { Content = "Describe the feature", Target = details, Margin = new Thickness(0, 7, 0, 0) }, details,
-                new TextBlock { Text = "You’ll need to sign in to GitHub to submit the request. Submitted issues are public.",
-                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 12) },
-                new WrapPanel { Children = { back, review } }, status
-            } };
-            review.Click += delegate
-            {
-                try
-                {
-                    using (Process.Start(new ProcessStartInfo(FeatureRequestUrl(title.Text, details.Text)) { UseShellExecute = true })) { }
-                    status.Text = "";
-                }
-                catch (Exception error) when (error is ArgumentException || error is Win32Exception || error is InvalidOperationException)
-                {
-                    AppError.Write(status, error.Message);
-                }
-            };
-            ShowPanel("Feature request", new ScrollViewer { Content = fields, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }, title);
-        }
-
-        private static TextBox FeatureRequestField(string name, int maxLength)
-        {
-            var field = new TextBox { MaxLength = maxLength, Padding = new Thickness(7, 5, 7, 5) };
-            field.SetResourceReference(Control.ForegroundProperty, "AppText");
-            field.SetResourceReference(Control.BackgroundProperty, "AppControl");
-            field.SetResourceReference(Control.BorderBrushProperty, "AppEdge");
-            field.SetResourceReference(TextBox.CaretBrushProperty, "AppText");
-            AutomationProperties.SetName(field, name);
-            return field;
-        }
-
-        private static string FeatureRequestUrl(string title, string details)
-        {
-            if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(details))
-                throw new ArgumentException("Enter a title and describe your request.");
-            string url = "https://github.com/spangblop/AppDex/issues/new?title=" +
-                Uri.EscapeDataString(title.Trim()) + "&body=" + Uri.EscapeDataString(details.Trim());
-            if (url.Length > 7500) throw new ArgumentException("Shorten the request before opening the GitHub draft.");
-            return url;
         }
 
 #if !APPDEX_MANUAL_DOWNLOAD

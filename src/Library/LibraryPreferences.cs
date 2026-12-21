@@ -52,6 +52,10 @@ namespace GameShelf
         [DataMember(EmitDefaultValue = false)] public bool UiSoundsEnabled;
         [DataMember(EmitDefaultValue = false)] public bool DisableHoverArtwork;
         [DataMember(EmitDefaultValue = false)] public EasterEggState EasterEgg;
+        [DataMember(EmitDefaultValue = false)] public bool FreddyScareSeen;
+        [DataMember(EmitDefaultValue = false)] public bool DisableFreddyScare;
+        [DataMember(EmitDefaultValue = false)] public bool FreddyScarePrimed;
+        [DataMember(EmitDefaultValue = false)] public string FreddyScareTarget;
         [DataMember(EmitDefaultValue = false)] private bool profileUpdatedFor073 = true;
         [DataMember(EmitDefaultValue = false)] public int? QuickLaunchModifiers;
         [DataMember(EmitDefaultValue = false)] public int? QuickLaunchKey;

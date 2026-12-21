@@ -60,7 +60,10 @@
     <Compile Include="src\Views\LibraryWindow.WhatsNew.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Activity.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.Developer.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.Feedback.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
     <Compile Include="src\Views\LibraryWindow.EasterEgg.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Views\LibraryWindow.FreddyEasterEgg.cs"><DependentUpon>LibraryWindow.xaml</DependentUpon></Compile>
+    <Compile Include="src\Library\FreddyEasterEgg.cs" />
     <Compile Include="src\Library\LibraryPreferences.cs" />
     <Compile Include="src\Library\WhatsNew.cs" />
     <Compile Include="src\Library\LibraryBackup.cs" />
@@ -135,6 +138,8 @@
     <Resource Include="Assets\WhatsNew\Modded-instances.png" />
     <Resource Include="Assets\WhatsNew\Mass-edit.png" />
     <Resource Include="Assets\secret_mask.png" />
+    <Resource Include="Assets\EasterEgg2Face.png" />
+    <Resource Include="Assets\EasterEgg2Scare.png" />
     <EmbeddedResource Include="Assets\Sounds\*.wav">
       <LogicalName>AppDex.Sounds.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>

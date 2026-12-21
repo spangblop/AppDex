@@ -43,7 +43,15 @@ namespace GameShelf
     {
         [DataMember] public Dictionary<string, GameActivity> Games = new Dictionary<string, GameActivity>();
         private long? previousSample;
+        private List<string> newLaunches;
         public bool Dirty { get; private set; }
+
+        internal string[] TakeNewLaunches()
+        {
+            var result = newLaunches?.ToArray() ?? Array.Empty<string>();
+            newLaunches = null;
+            return result;
+        }
 
         internal void ResumeSampling(long sample)
         {
@@ -137,6 +145,7 @@ namespace GameShelf
         // Keep process identities in the checkpoint so reopening AppDex during a session cannot add a launch.
         public bool Observe(RunningGame[] sample, long awakeTicks, long utcTicks)
         {
+            newLaunches = new List<string>();
             var groups = sample.ToLookup(p => p.GameId);
             long delta = previousSample.HasValue ? Math.Max(0, awakeTicks - previousSample.Value) : 0;
             previousSample = awakeTicks;
@@ -169,7 +178,11 @@ namespace GameShelf
                 }
                 if (newSession || instances.Length > 0 && game.Current == null)
                 {
-                    if (newSession) game.Launches++;
+                    if (newSession)
+                    {
+                        game.Launches++;
+                        newLaunches.Add(id);
+                    }
                     game.LastPlayed = newSession ? Math.Min(started, utcTicks) : Math.Max(1, utcTicks - played);
                     game.Current = new PlaySession { Start = game.LastPlayed, Duration = newSession ? newTime : previousTime,
                         Profile = observed.Select(p => p.Profile).FirstOrDefault(profile => profile != null) ?? "Default" };

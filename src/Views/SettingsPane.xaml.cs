@@ -49,6 +49,8 @@ namespace GameShelf
                 EasterEggCard.Visibility = Visibility.Visible;
                 EasterEggToggle.IsChecked = preferences.EasterEgg == EasterEggState.Armed;
             }
+            FreddyScareCard.Visibility = preferences.FreddyScareSeen ? Visibility.Visible : Visibility.Collapsed;
+            FreddyScareToggle.IsChecked = !preferences.DisableFreddyScare;
             if (AppBuild.IsPreview) LibrarySyncCard.Visibility = TrayMemorySettings.Visibility = Visibility.Collapsed;
             editor = new AppearanceEditor(preferences, apply, resizeTiles, save, dataDirectory);
             editor.HighlightChanged += target => HighlightChanged?.Invoke(target);
@@ -125,6 +127,19 @@ namespace GameShelf
         {
             if (refreshing || EasterEggCard.Visibility != Visibility.Visible) return;
             preferences.EasterEgg = EasterEggToggle.IsChecked == true ? EasterEggState.Armed : EasterEggState.Unlocked;
+            save();
+            EasterEggChanged?.Invoke();
+        }
+
+        private void ChangeFreddyScare(object sender, RoutedEventArgs e)
+        {
+            if (refreshing || !preferences.FreddyScareSeen) return;
+            preferences.DisableFreddyScare = FreddyScareToggle.IsChecked != true;
+            if (preferences.DisableFreddyScare)
+            {
+                preferences.FreddyScareTarget = null;
+                preferences.FreddyScarePrimed = false;
+            }
             save();
             EasterEggChanged?.Invoke();
         }

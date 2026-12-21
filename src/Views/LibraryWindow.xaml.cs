@@ -321,7 +321,7 @@ namespace GameShelf
         private void UpdateHeaderLayout(double width)
         {
             if (HeaderControls == null) return;
-            bool narrow = width < (ExperimentalLayout ? 510 : 690);
+            bool narrow = width < (ExperimentalLayout ? 650 : 820);
             Grid.SetRow(HeaderControls, narrow ? 1 : 0);
             Grid.SetColumn(HeaderControls, narrow ? 0 : 1);
             Grid.SetColumnSpan(HeaderControls, narrow ? 2 : 1);
@@ -564,6 +564,12 @@ namespace GameShelf
                     (preferences.Sort == 1 && game.PlayTicks / TimeSpan.TicksPerMinute != activity.PlayTicks / TimeSpan.TicksPerMinute);
                 game.UpdateStatistics(activity.Launches, activity.PlayTicks, activity.Active.Length > 0);
                 game.UpdatePlaySession(activity);
+            }
+            var newLaunches = book.TakeNewLaunches();
+            if (catalog.LoadError == null && FreddyEasterEgg.TryArm(preferences, book, Games, newLaunches))
+            {
+                SaveFreddyScareState();
+                resort = true;
             }
             activityOrderDirty |= resort;
             if (activityOrderDirty && tileDrag == null) RenderLibrary();

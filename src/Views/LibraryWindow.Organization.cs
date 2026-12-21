@@ -53,6 +53,11 @@ namespace GameShelf
             activityOrderDirty = false;
             var all = Games.ToDictionary(g => g.Id);
             preferences.Sync(all.Keys);
+            if (preferences.FreddyScareTarget != null && !all.ContainsKey(preferences.FreddyScareTarget))
+            {
+                preferences.FreddyScareTarget = FreddyEasterEgg.MostPlayed(all.Values, trackedActivity)?.Id;
+                QueuePreferences();
+            }
             foreach (var game in all.Values)
                 game.SetPreferredInstance(PreferredInstance(game)?.InstanceId);
             libraryNeedsRender = true;
@@ -391,6 +396,14 @@ namespace GameShelf
         private void AddTile(Game app)
         {
             var appearance = preferences.Appearance;
+            if (!massEditMode && app.Id == preferences.FreddyScareTarget)
+            {
+                var scare = new Button { DataContext = app, Style = (Style)FindResource("FreddyEasterEggButton"),
+                    Tag = AppAppearance.LayoutTag(appearance.Layout) };
+                scare.Click += TriggerFreddyScare;
+                RegisterTile(app.Id, scare);
+                return;
+            }
             var button = new Button { DataContext = app,
                 Style = (Style)FindResource(IsWorkshop ? "WorkshopRowButton" : IsCinematic ? "CinematicPosterButton" : AppAppearance.Card(appearance.Layout)), Tag = AppAppearance.LayoutTag(appearance.Layout) };
             if (IsEditorial && appearance.Layout == 1) button.Tag = "Editorial";

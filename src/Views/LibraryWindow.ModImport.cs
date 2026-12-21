@@ -133,9 +133,6 @@ namespace GameShelf
             OfferModdedBulkImport("Library sync is on. You can also do a one-time import of ready instances from Thunderstore, Modrinth and CurseForge.", ClosePanel);
         }
 
-        private void ConfirmModdedBulkImport() => OfferModdedBulkImport(
-            "This adds every ready-to-launch instance from Thunderstore, Modrinth and CurseForge to your library.", OpenModdedIntro);
-
         private void OfferModdedBulkImport(string explanation, System.Action skipAction)
         {
             var add = ToolButton("Import all ready instances", ImportAllModdedInstances);
