@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AppDex – Free Universal Game Launcher for Windows</title>
+  <meta name="description" content="Bring Steam, Epic Games, Thunderstore, Modrinth and CurseForge into one customizable Windows game launcher. Launch games and modpacks, track playtime, and open any game with a shortcut.">
+  <link rel="canonical" href="https://spangblop.github.io/AppDex/">
+  <link rel="icon" type="image/png" href="assets/appdex-mark.png">
+  <link rel="stylesheet" href="style.css">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="AppDex – One place for everything you play">
+  <meta property="og:description" content="A free Windows game launcher for Steam, Epic Games, and your modded profiles. Your library, your shortcuts, your style.">
+  <meta property="og:url" content="https://spangblop.github.io/AppDex/">
+  <meta property="og:image" content="https://spangblop.github.io/AppDex/assets/library.webp">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "AppDex",
+    "description": "A customizable Windows game launcher for Steam, Epic Games, Thunderstore, Modrinth, and CurseForge profiles with playtime tracking and Quick Launch.",
+    "url": "https://spangblop.github.io/AppDex/",
+    "operatingSystem": "Windows",
+    "applicationCategory": "GameApplication",
+    "image": "https://spangblop.github.io/AppDex/assets/library.webp",
+    "downloadUrl": "https://github.com/spangblop/AppDex/releases/latest",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "author": { "@type": "Person", "name": "Spangblop", "url": "https://github.com/spangblop" }
+  }
+  </script>
+</head>
+<body>
+  <header class="header shell">
+    <a class="brand" href="#top" aria-label="AppDex home"><img src="assets/appdex-mark.png" width="36" height="36" alt="">AppDex</a>
+    <nav aria-label="Main navigation">
+      <a href="#features">Features</a>
+      <a href="#modded">Modded games</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="button outline small" href="https://github.com/spangblop/AppDex">GitHub <span aria-hidden="true">↗</span></a>
+  </header>
+  <main id="top">
+    <section class="hero shell" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow">A universal game launcher for Windows</p>
+        <h1 id="hero-title">One place for<br>everything <em>you play.</em></h1>
+        <p class="lead">Your Steam games, Epic library, modpacks and favorite apps in one launcher. Spend less time opening launchers and more time playing.</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/spangblop/AppDex/releases/latest"><span aria-hidden="true">↓</span> Download for Windows</a>
+          <a class="button outline" href="#features">Explore features</a>
+        </div>
+        <p class="fine">Free download · Windows desktop app · Portable ZIP</p>
+      </div>
+      <figure class="hero-shot">
+        <img src="assets/library.webp" width="1364" height="821" alt="AppDex library showing games organized into artwork tiles with playtime, pinned favorites and an Add modded instance button" fetchpriority="high">
+      </figure>
+    </section>
+    <section class="providers shell" aria-label="Supported libraries and mod managers">
+      <span>Steam</span><span>Epic Games</span><span>Thunderstore</span><span>Modrinth</span><span>CurseForge</span>
+    </section>
+    <section class="features shell" id="features">
+      <div class="section-heading"><p class="eyebrow">Built for your collection</p><h2>A library that works the way you play.</h2></div>
+      <div class="feature-grid">
+        <article class="feature-card">
+          <div class="feature-icon" aria-hidden="true">▦</div>
+          <h3>One game library</h3>
+          <p>Automatically sync installed Steam and Epic Games titles. Add Windows apps, websites and your own executables, then pin or group the ones you use most.</p>
+        </article>
+        <article class="feature-card">
+          <div class="feature-icon" aria-hidden="true">⌁</div>
+          <h3>Play on your terms</h3>
+          <p>Track playtime and launch counts across your games. Check your history, pick a random game, and back up your settings and library.</p>
+        </article>
+        <article class="feature-card">
+          <div class="feature-icon" aria-hidden="true">◇</div>
+          <h3>Make it yours</h3>
+          <p>Change colors, artwork, tile sizes, fonts and layouts. Customize how games look using a live tile preview, with artwork positioning for each game.</p>
+        </article>
+      </div>
+    </section>
+    <section class="feature-split shell" id="modded">
+      <div class="split-copy"><p class="eyebrow">Modded game launcher</p><h2>Vanilla, modded, or both.</h2>
+        <p>Import your installed Thunderstore, Modrinth and CurseForge profiles alongside the regular game. Choose an instance from the same tile, or set a favorite profile to launch by default.</p>
+        <ul><li>Discover installed modpack profiles.</li><li>Use the same library for modded and vanilla games.</li><li>Launch supported profiles directly. Some profiles need initial setup and CurseForge may briefly open.</li></ul>
+      </div>
+      <figure class="shot"><img src="assets/modded-profile.webp" width="1364" height="821" alt="AppDex modded game launch menu with multiple Minecraft Java Edition profiles" loading="lazy"></figure>
+    </section>
+    <section class="feature-split reversed shell">
+      <div class="split-copy"><p class="eyebrow">Quick Launch</p><h2>Your games are one shortcut away.</h2>
+        <p>Press <kbd>Alt</kbd> + <kbd>X</kbd> while AppDex is running to open Quick Launch over your desktop. Search, launch, or pick an instance without switching windows.</p>
+        <p>Choose a tiled grid or a list, select which games appear, and arrange them in your preferred order. You can also assign individual game hotkeys.</p>
+      </div>
+      <figure class="shot"><img src="assets/quick-launch.webp" width="1480" height="832" alt="The customizable AppDex Quick Launch grid open over a Windows desktop" loading="lazy"></figure>
+    </section>
+    <section class="feature-split shell">
+      <div class="split-copy"><p class="eyebrow">Playtime tracking</p><h2>See where your time goes.</h2>
+        <p>Keep your play history together across supported launchers and apps. Browse session history, see total playtime, and export your activity as a CSV.</p>
+        <p>Leave AppDex running in the system tray to track games and use your shortcuts. An optional memory optimization setting reduces tray resource usage.</p>
+      </div>
+      <figure class="shot"><img src="assets/activity.webp" width="1364" height="821" alt="AppDex activity panel with game playtime statistics and session history" loading="lazy"></figure>
+    </section>
+    <section class="faq shell" id="faq">
+      <div class="section-heading"><p class="eyebrow">Getting started</p><h2>Frequently asked questions</h2></div>
+      <div class="faq-list">
+        <details><summary>How do I install AppDex?</summary><p>Download the latest Windows ZIP from GitHub Releases, extract the archive into a folder and open AppDex.exe. Turn on library sync or add games manually.</p></details>
+        <details><summary>Can AppDex replace Steam or Epic Games?</summary><p>AppDex brings the games you already have installed into a shared library. Store clients, services and game ownership requirements still apply when launching their games.</p></details>
+        <details><summary>Can I launch Minecraft modpacks and other modded games?</summary><p>Yes. AppDex can discover and import installed Modrinth, CurseForge and Thunderstore profiles. Some profiles require you to complete the mod manager's first launch before using AppDex.</p></details>
+        <details><summary>Does playtime tracking work in the background?</summary><p>Yes. Keep AppDex open or in the system tray to continue tracking supported games and use Quick Launch and global hotkeys.</p></details>
+        <details><summary>How much does AppDex cost?</summary><p>AppDex is free to download. The Windows build and source code are available on the GitHub repository.</p></details>
+      </div>
+    </section>
+    <section class="download shell">
+      <div><h2>Ready to bring your library together?</h2><p>Get the latest stable build and start adding your games.</p></div>
+      <a class="button primary" href="https://github.com/spangblop/AppDex/releases/latest"><span aria-hidden="true">↓</span> Download AppDex</a>
+    </section>
+  </main>
+  <footer class="footer shell"><a class="brand" href="#top"><img src="assets/appdex-mark.png" width="28" height="28" alt="">AppDex</a><p>Made by Spangblop.</p><a href="https://github.com/spangblop/AppDex">Source on GitHub ↗</a><a href="https://github.com/spangblop/AppDex/releases">Release history ↗</a></footer>
+</body>
+</html>
