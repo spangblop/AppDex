@@ -2,14 +2,15 @@
   <img src="Assets/AppDexMark.png" alt="AppDex logo" width="76">
 </p>
 <h1 align="center">AppDex</h1>
-<p align="center"><strong>One place for everything you play.</strong></p>
+<p align="center"><strong>One place for everything you play — a free universal game launcher for Windows.</strong></p>
 <p align="center">
   <a href="../../releases/latest"><strong>Download for Windows</strong></a> ·
+  <a href="https://spangblop.github.io/AppDex/">Website</a> ·
   <a href="#modded-games">Modded games</a> ·
   <a href="#make-it-yours">Fully customizable</a>
 </p>
 
-A little launcher you can use to launch games from without needing to open a bunch of different launchers. This app allows you to link Steam and Epic Games libraries into one place with support for modded builds of those games from Thunderstore, Modrinth and CurseForge. You can add a game (or even a website) to it yourself or simply detect any open instances as a game. Any feedback is appreciated.
+AppDex is a little Windows game launcher I made so you can keep everything you play in one place. You can sync installed Steam and Epic Games titles, import modded instances from Thunderstore, Modrinth and CurseForge, or add your own games, apps and websites. It tracks playtime across your library, and Quick Launch lets you open a game with a keyboard shortcut wherever you are on your desktop. Any feedback is appreciated.
 
 ![AppDex 1.2.0 library with game artwork, pinned games and modded instances](docs/screenshots/library.png)
 
@@ -28,8 +29,6 @@ Keep vanilla and modded setups on the same game's tile. Pick your profile when y
 Import profiles
 
 ![CurseForge profile browser showing launch-ready instances and setup requirements](docs/screenshots/modded-import.png)
-
-</details>
 
 ## Quick launch menu
 
@@ -65,6 +64,7 @@ Track playtime, launch counts and individual sessions, including which modded pr
 - Check your library for missing executable paths, or quickly remove several entries with Bulk remove.
 - Navigate with a controller and keep hotkeys and playtime tracking running in the system tray.
 - Choose whether the app opens at Windows startup, minimizes to the tray, or closes after starting a game.
+- Send feedback directly from the launcher.
 
 ## Get started
 
