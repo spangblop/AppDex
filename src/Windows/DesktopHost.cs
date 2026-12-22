@@ -91,13 +91,21 @@ namespace GameShelf
         }
         private static void RunStandalone(WaitHandle signal, bool atSignIn)
         {
-            var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+            var app = CreateApplication();
             new DesktopHost().Run(app, signal, atSignIn);
+        }
+
+        private static Application CreateApplication()
+        {
+            var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+            // Startup work can await before Application.Run has installed its dispatcher context.
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
+            return app;
         }
 
         internal static void RunReducedMemoryWindow(EventWaitHandle signal, MemoryMappedViewAccessor activityHandoff, Process owner, string[] request)
         {
-            var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+            var app = CreateApplication();
             var host = new DesktopHost { activityHandoff = activityHandoff };
             host.window.UpdateTrayCoordinator = owner;
             host.window.TrayPolls = activityHandoff;
@@ -121,6 +129,14 @@ namespace GameShelf
                 window.QuickLaunchModifiers, window.QuickLaunchKey))
             using (var controller = new ControllerInput(ActiveControllerWindow, HandleController))
             {
+#if !APPDEX_MANUAL_DOWNLOAD
+                var updateNotices = new UpdateTrayNotifications(tray, ShowLibrary, activityHandoff);
+                updateNotices.SetEnabled(window.UpdateNotificationsEnabled);
+                window.UpdateFound = updateNotices.Notify;
+                window.UpdateNotificationTest = updateNotices.ScheduleTest;
+                window.UpdateNotificationPreferenceChanged = updateNotices.SetEnabled;
+                tray.BalloonTipClicked += delegate { ShowLibrary(); };
+#endif
                 Action quit = delegate
                 {
                     if (exiting) return;
@@ -185,9 +201,16 @@ namespace GameShelf
                 }, null, Timeout.Infinite, false);
                 timer.Tick += delegate
                 {
+#if !APPDEX_MANUAL_DOWNLOAD
+                    updateNotices.Tick();
+#endif
                     Record(false, background: true);
                     if (reducedMemoryRequest != null && !exiting && !window.IsVisible && quickLaunch == null &&
-                        !window.HasPendingLaunch && !window.HasBackupOperation)
+                        !window.HasPendingLaunch && !window.HasBackupOperation && !window.HasFeedbackSubmission
+#if !APPDEX_MANUAL_DOWNLOAD
+                        && !updateNotices.IsShowing
+#endif
+                        )
                     {
                         exiting = true;
                         app.Shutdown(ReducedMemoryTray.SleepExitCode);
@@ -196,6 +219,9 @@ namespace GameShelf
                 app.Exit += delegate
                 {
                     timer.Stop();
+#if !APPDEX_MANUAL_DOWNLOAD
+                    updateNotices.Close();
+#endif
                     try { window.FlushPreferences(); }
                     catch (Exception error)
                     {

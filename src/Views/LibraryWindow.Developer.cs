@@ -60,9 +60,11 @@ namespace GameShelf
             var testUpdate = SmallButton(showTestUpdate ? "Hide test update" : "Test update button");
             testUpdate.HorizontalAlignment = HorizontalAlignment.Left;
             testUpdate.Margin = new Thickness(0, 10, 0, 0);
+            testUpdate.ToolTip = "Show the update button and a tray notification after 10 seconds.";
             testUpdate.Click += delegate
             {
                 showTestUpdate = !showTestUpdate;
+                UpdateNotificationTest?.Invoke(showTestUpdate);
                 RefreshUpdateButton();
                 testUpdate.Content = showTestUpdate ? "Hide test update" : "Test update button";
                 if (showTestUpdate) ClosePanel();
@@ -96,7 +98,7 @@ namespace GameShelf
             var feedback = SmallButton("Feedback");
             feedback.HorizontalAlignment = HorizontalAlignment.Left;
             feedback.Margin = new Thickness(0, 10, 0, 0);
-            feedback.Click += delegate { OpenAnonymousFeedback(OpenDeveloperSettings); };
+            feedback.Click += delegate { OpenFeedback(OpenDeveloperSettings); };
             var primeFreddy = SmallButton(preferences.FreddyScarePrimed ? "Easter egg 2 primed" : "Prime Easter egg 2");
             primeFreddy.HorizontalAlignment = HorizontalAlignment.Left;
             primeFreddy.Margin = new Thickness(0, 10, 0, 0);
@@ -223,6 +225,8 @@ namespace GameShelf
 #if !APPDEX_MANUAL_DOWNLOAD
                 (PollSource.ReleaseSignal, "GitHub release feed"),
                 (PollSource.ReleaseMetadata, "GitHub release details"),
+                (PollSource.TrayReleaseSignal, "Tray GitHub release feed"),
+                (PollSource.TrayReleaseMetadata, "Tray GitHub release details"),
 #endif
                 (PollSource.SteamLibrary, "Steam library sync"),
                 (PollSource.EpicLibrary, "Epic Games library sync"),

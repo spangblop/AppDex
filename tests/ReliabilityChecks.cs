@@ -3,6 +3,18 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Reflection;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 
 namespace GameShelf
 {
@@ -15,11 +27,20 @@ namespace GameShelf
             Directory.CreateDirectory(root);
             try
             {
+                if (args.Length == 2 && args[0] == "--startup-threading")
+                {
+                    CheckStartupThreading(root, args[1]);
+                    return 0;
+                }
                 CheckSettings(root);
                 CheckBackups(root);
                 CheckSessions(root);
                 CheckImports(root);
                 CheckCurseForge(root);
+                CheckSteamPlaytime(root);
+#if !APPDEX_MANUAL_DOWNLOAD
+                CheckUpdatePolling();
+#endif
                 CheckFreddyEasterEgg(root, args.Length == 1 ? args[0] : null);
                 return 0;
             }
@@ -42,6 +63,112 @@ namespace GameShelf
             try { action(); }
             catch (T) { return; }
             throw new InvalidOperationException("Expected " + typeof(T).Name);
+        }
+
+        private static void CheckStartupThreading(string root, string executable)
+        {
+            // Load the real release assembly so the test also exercises its WPF resources.
+            var release = Assembly.LoadFrom(Path.GetFullPath(executable));
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var catalogType = release.GetType("GameShelf.GameCatalog", throwOnError: true);
+            var windowType = release.GetType("GameShelf.LibraryWindow", throwOnError: true);
+            string profile = Directory.CreateDirectory(Path.Combine(root, "startup-threading")).FullName;
+            var catalog = Activator.CreateInstance(catalogType, new object[] { profile });
+            var constructor = windowType.GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)
+                .Single(item => item.GetParameters().Length == 2);
+            var window = (Window)constructor.Invoke(new[] { null, catalog });
+            try
+            {
+                var status = (TextBlock)window.FindName("Status");
+                var toast = (TextBlock)window.FindName("LaunchNoticeText");
+                var syncErrors = (Dictionary<string, string>)windowType.GetField("syncErrors",
+                    BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+                var refresh = windowType.GetMethod("RefreshStore", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .MakeGenericMethod(typeof(int));
+                void StartWithoutContext(Func<int> scan, Func<int, bool> apply)
+                {
+                    var context = SynchronizationContext.Current;
+                    SynchronizationContext.SetSynchronizationContext(null);
+                    try { refresh.Invoke(window, new object[] { "Steam", scan, apply }); }
+                    finally { SynchronizationContext.SetSynchronizationContext(context); }
+                }
+
+                const string marker = "Startup sync regression marker";
+                bool appliedFailedScan = false;
+                StartWithoutContext(() => { Thread.Sleep(25); throw new IOException(marker); },
+                    value => { appliedFailedScan = true; return false; });
+                bool reported = WaitForDispatcher(() => syncErrors.TryGetValue("Steam", out string message) && message == marker &&
+                    (status.Text.Contains(marker) || toast.Text.Contains(marker)));
+                if (!reported) Console.Error.WriteLine("Startup sync diagnostic: " + string.Join(", ", syncErrors.Values) +
+                    " / " + status.Text + " / " + toast.Text);
+                Verify(reported && !appliedFailedScan,
+                    "A startup scan failure is reported on the WPF dispatcher without crashing");
+
+                bool workerThread = false, applied = false, correctThread = false;
+                StartWithoutContext(() => { Thread.Sleep(25); workerThread = !window.Dispatcher.CheckAccess(); return 42; }, value =>
+                {
+                    correctThread = window.Dispatcher.CheckAccess();
+                    applied = value == 42;
+                    return false;
+                });
+                Verify(WaitForDispatcher(() => applied) && workerThread && correctThread,
+                    "A failed startup scan can retry and apply data on the UI thread");
+
+                var drawer = (ContentControl)window.FindName("DrawerContent");
+                var openWhatsNew = windowType.GetMethod("OpenWhatsNew", BindingFlags.Instance | BindingFlags.NonPublic);
+                UniformGrid WhatsNewCards()
+                {
+                    openWhatsNew.Invoke(window, null);
+                    return (UniformGrid)((DockPanel)drawer.Content).Children.OfType<ScrollViewer>().Single().Content;
+                }
+                var cards = WhatsNewCards();
+                Verify(cards.Children.Count == 6, "What's New contains the six approved 1.2.6 features");
+                void OpenCard(string title)
+                {
+                    var card = WhatsNewCards().Children.OfType<Button>().Single(button => AutomationProperties.GetName(button) == title);
+                    card.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                OpenCard("Steam playtime syncing");
+                var settings = (UserControl)drawer.Content;
+                var gamesToggle = (CheckBox)settings.FindName("SteamSyncToggle");
+                var playtimeToggle = (CheckBox)settings.FindName("SteamPlaytimeToggle");
+                Verify(gamesToggle.IsChecked == false && playtimeToggle.IsChecked == false && playtimeToggle.Visibility == Visibility.Visible,
+                    "Steam playtime is independently available and off on a fresh profile");
+                playtimeToggle.IsChecked = true;
+                Verify(gamesToggle.IsChecked == false && playtimeToggle.IsChecked == true, "Enable playtime without importing Steam games");
+                playtimeToggle.IsChecked = false;
+                OpenCard("Update notifications");
+                var updateToggle = (CheckBox)((UserControl)drawer.Content).FindName("UpdateNotificationsToggle");
+                Verify(updateToggle.IsChecked == true, "Update notification settings are reachable and enabled by default");
+                OpenCard("Credits");
+                Verify(((TextBlock)window.FindName("DrawerTitle")).Text == "Credits", "Open Credits from What's New");
+
+                foreach (string resource in new[] { "Assets/EasterEgg2Face.jpg", "Assets/EasterEgg2Scare.jpg", "Assets/ModProviders/Thunderstore-setup-error.jpg", "Assets/MorphoReveal.jpg" })
+                {
+                    var data = Application.GetResourceStream(new Uri("pack://application:,,,/AppDex;component/" + resource));
+                    Verify(data != null && data.Stream.Length > 0, "Read embedded resource " + resource);
+                    data.Stream.Dispose();
+                }
+            }
+            finally
+            {
+                windowType.GetMethod("FlushPreferences", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(window, null);
+                window.Close();
+                app.Shutdown();
+            }
+        }
+
+        private static bool WaitForDispatcher(Func<bool> ready)
+        {
+            if (ready()) return true;
+            var frame = new DispatcherFrame();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+            timer.Tick += delegate { if (ready() || clock.Elapsed >= TimeSpan.FromSeconds(5)) frame.Continue = false; };
+            timer.Start();
+            try { Dispatcher.PushFrame(frame); }
+            finally { timer.Stop(); }
+            return ready();
         }
 
         private sealed class FixedRoll : Random
@@ -194,6 +321,70 @@ namespace GameShelf
             Verify(stats.Launches == 0 && stats.Current.Duration == 3 * second && stats.PlayTicks == 3 * second,
                 "Reset while playing without duplicating the launch or losing the next interval");
         }
+
+        private static void CheckSteamPlaytime(string root)
+        {
+            var prefs = new LibraryPreferences();
+            Verify(!prefs.GlobalSteamPlaytime && !prefs.SteamPlaytimeLinked("steam-730"), "Steam playtime is off by default");
+            prefs.SetSteamPlaytimeLink("steam-730", true);
+            Verify(!prefs.SyncSteam && prefs.SteamPlaytimeLinked("steam-730") && !prefs.SteamPlaytimeLinked("steam-620"),
+                "Link an individual Steam game independently");
+            prefs.SetGlobalSteamPlaytime(true);
+            Verify(!prefs.SyncSteam && prefs.SteamPlaytimeLinked("steam-620"), "Link all Steam playtime without game syncing");
+            prefs.SetSteamPlaytimeLink("steam-620", false);
+            Verify(!prefs.SteamPlaytimeLinked("steam-620") && prefs.SteamPlaytimeLinked("steam-730"), "Override an individual linked game");
+            string file = Path.Combine(root, "steam-playtime-prefs.json");
+            prefs.Save(file);
+            var reopened = LibraryPreferences.Load(file, true);
+            Verify(reopened.GlobalSteamPlaytime && !reopened.SteamPlaytimeLinked("steam-620"), "Restore Steam playtime preferences");
+
+            string config = Path.Combine(root, "localconfig.vdf");
+            File.WriteAllText(config, "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { " +
+                "\"730\" { \"Playtime\" \"123\" } \"620\" { \"Playtime\" \"0\" } \"10\" { \"Playtime\" \"invalid\" } } } } } }");
+            var parser = typeof(SteamLibrary).GetMethod("ReadPlaytimeConfig", BindingFlags.Static | BindingFlags.NonPublic);
+            var totals = (Dictionary<uint, long>)parser.Invoke(null, new object[] { config });
+            Verify(totals.Count == 2 && totals[730] == 123 * TimeSpan.TicksPerMinute && totals[620] == 0,
+                "Read Steam's cached minutes exactly and ignore invalid entries");
+        }
+
+#if !APPDEX_MANUAL_DOWNLOAD
+        private sealed class TestReleaseFeed : HttpMessageHandler
+        {
+            internal bool Published;
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.OK);
+                if (request.RequestUri.AbsolutePath.EndsWith(".atom", StringComparison.Ordinal))
+                {
+                    response.Headers.ETag = new EntityTagHeaderValue(Published ? "\"new\"" : "\"old\"");
+                    response.Content = new StringContent("<feed/>");
+                }
+                else
+                {
+                    string version = Published ? "1.2.7" : "1.2.5";
+                    string filename = "AppDex-" + version + "-Windows.zip";
+                    string json = "[{\"tag_name\":\"v" + version + "\",\"draft\":false,\"assets\":[{\"name\":\"" + filename +
+                        "\",\"state\":\"uploaded\",\"size\":1000,\"digest\":\"sha256:" + new string('a', 64) +
+                        "\",\"browser_download_url\":\"https://github.com/spangblop/AppDex/releases/download/v" + version + "/" + filename + "\"}]}]";
+                    response.Content = new StringContent(json, Encoding.UTF8, "application/json");
+                }
+                return Task.FromResult(response);
+            }
+        }
+
+        private static void CheckUpdatePolling()
+        {
+            using (var feed = new TestReleaseFeed())
+            using (var client = new HttpClient(feed))
+            {
+                var poller = new AppUpdates.Poller(client);
+                Verify(poller.Check(CancellationToken.None).GetAwaiter().GetResult() == null, "Ignore an older release");
+                feed.Published = true;
+                var update = poller.Check(CancellationToken.None).GetAwaiter().GetResult();
+                Verify(update?.Version == new Version(1, 2, 7), "Detect a newly published update without restarting");
+            }
+        }
+#endif
 
         private static void CheckCurseForge(string root)
         {

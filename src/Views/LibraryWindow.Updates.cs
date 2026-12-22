@@ -23,8 +23,12 @@ namespace GameShelf
         private CancellationTokenSource updateCheck;
         private AppUpdate availableUpdate;
         private bool installingUpdate, updatesClosed, showTestUpdate;
+        internal Action<AppUpdate> UpdateFound;
+        internal Action<bool> UpdateNotificationTest;
+        internal Action<bool> UpdateNotificationPreferenceChanged;
+        internal bool UpdateNotificationsEnabled => !preferences.DisableUpdateNotifications;
         private bool UpdateWindowVisible => !updatesClosed && IsVisible && WindowState != WindowState.Minimized;
-        private bool CanCheckUpdates => UpdateWindowVisible && !AppBuild.IsPreview && !installingUpdate;
+        private bool CanCheckUpdates => !updatesClosed && !AppBuild.IsPreview && !installingUpdate;
 
         internal void StartUpdateChecks()
         {
@@ -79,6 +83,7 @@ namespace GameShelf
             if (ReferenceEquals(availableUpdate, update)) return;
             availableUpdate = update;
             RefreshUpdateButton();
+            if (update != null) UpdateFound?.Invoke(update);
         }
 
         private void RefreshUpdateButton()
@@ -122,7 +127,7 @@ namespace GameShelf
             {
                 var done = SmallButton("End test");
                 done.HorizontalAlignment = HorizontalAlignment.Left;
-                done.Click += delegate { showTestUpdate = false; RefreshUpdateButton(); ClosePanel(); };
+                done.Click += delegate { showTestUpdate = false; UpdateNotificationTest?.Invoke(false); RefreshUpdateButton(); ClosePanel(); };
                 var message = new TextBlock { Text = "This is a preview of the update button.",
                     TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) };
                 ShowPanel("Test update", new StackPanel { Children = { message, done } }, done);

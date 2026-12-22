@@ -126,6 +126,78 @@ namespace GameShelf
                 e is SecurityException || e is ArgumentException || e is NotSupportedException;
         }
 
+        private static readonly ManifestCache<Dictionary<uint, long>> playtimeByPath = new ManifestCache<Dictionary<uint, long>>();
+        private static readonly Dictionary<uint, long> emptyPlaytimes = new Dictionary<uint, long>();
+
+        internal static Dictionary<uint, long> ReadPlaytimes(string steamRoot)
+        {
+            if (string.IsNullOrEmpty(steamRoot)) return emptyPlaytimes;
+            try
+            {
+                uint account = ActiveSteamAccount(steamRoot);
+                if (account == 0) return emptyPlaytimes;
+                string file = Path.Combine(steamRoot, "userdata", account.ToString(CultureInfo.InvariantCulture), "config", "localconfig.vdf");
+                return playtimeByPath.Read(file, ReadPlaytimeConfig);
+            }
+            catch (Exception error) when (IsFileError(error)) { return emptyPlaytimes; }
+        }
+
+        private static uint ActiveSteamAccount(string steamRoot)
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\ActiveProcess"))
+                    if (key?.GetValue("ActiveUser") is int active && active != 0) return unchecked((uint)active);
+            }
+            catch (Exception error) when (IsFileError(error)) { }
+
+            try
+            {
+                const ulong steamIdBase = 76561197960265728UL;
+                var accounts = Section(Path.Combine(steamRoot, "config", "loginusers.vdf"), "users");
+                var candidates = new List<(uint Account, bool MostRecent, long Timestamp)>();
+                foreach (var entry in accounts)
+                {
+                    if (!ulong.TryParse(entry.Key, NumberStyles.None, CultureInfo.InvariantCulture, out ulong id) ||
+                        id <= steamIdBase || id - steamIdBase > uint.MaxValue ||
+                        !(entry.Value is Dictionary<string, object> details)) continue;
+                    long.TryParse(Value<string>(details, "Timestamp"), NumberStyles.None, CultureInfo.InvariantCulture, out long timestamp);
+                    candidates.Add(((uint)(id - steamIdBase), Value<string>(details, "MostRecent") == "1", timestamp));
+                }
+                var recent = candidates.Where(item => item.MostRecent).ToArray();
+                if (recent.Length == 1) return recent[0].Account;
+                var ordered = candidates.OrderByDescending(item => item.Timestamp).ToArray();
+                if (ordered.Length == 1 || ordered.Length > 1 && ordered[0].Timestamp > ordered[1].Timestamp) return ordered[0].Account;
+            }
+            catch (Exception error) when (IsFileError(error)) { }
+
+            // Without an identifiable account, only use a single unambiguous local profile.
+            var local = new List<uint>();
+            foreach (string folder in Directory.GetDirectories(Path.Combine(steamRoot, "userdata")))
+                if (uint.TryParse(Path.GetFileName(folder), out uint account) && account != 0 &&
+                    File.Exists(Path.Combine(folder, "config", "localconfig.vdf"))) local.Add(account);
+            return local.Count == 1 ? local[0] : 0;
+        }
+
+        private static Dictionary<uint, long> ReadPlaytimeConfig(string file)
+        {
+            var config = Section(file, "UserLocalConfigStore");
+            var software = Value<Dictionary<string, object>>(config, "Software");
+            var valve = Value<Dictionary<string, object>>(software, "Valve");
+            var steam = Value<Dictionary<string, object>>(valve, "Steam");
+            var apps = Value<Dictionary<string, object>>(steam, "apps");
+            var result = new Dictionary<uint, long>();
+            if (apps == null) return result;
+            foreach (var app in apps)
+            {
+                if (!uint.TryParse(app.Key, NumberStyles.None, CultureInfo.InvariantCulture, out uint id) || id == 0 ||
+                    !long.TryParse(Value<string>(app.Value as Dictionary<string, object>, "Playtime"), NumberStyles.None,
+                        CultureInfo.InvariantCulture, out long minutes) || minutes < 0 || minutes > long.MaxValue / TimeSpan.TicksPerMinute) continue;
+                result[id] = minutes * TimeSpan.TicksPerMinute;
+            }
+            return result;
+        }
+
         private static Dictionary<string, object> LibraryFolders(string root)
         {
             foreach (string directory in new[] { "steamapps", "config" })
@@ -234,46 +306,85 @@ namespace GameShelf
             return result;
         }
 
-        public static ImageSource Artwork(string root, uint id)
+        public static ImageSource Artwork(string root, uint id, string artworkCache = null)
         {
-            if (root == null) return null;
+            if (root != null)
+            {
+                try
+                {
+                    string cache = Path.Combine(root, "appcache", "librarycache");
+                    string number = id.ToString(CultureInfo.InvariantCulture);
+                    string dir = Path.Combine(cache, number);
+                    var files = Directory.Exists(dir) ? Directory.GetFiles(dir, "*", SearchOption.AllDirectories) : Array.Empty<string>();
+                    foreach (string type in new[] { "library_header", "library_header_2x", "header", "library_hero", "library_capsule", "library_600x900" })
+                    foreach (string extension in new[] { ".jpg", ".png", ".jpeg" })
+                    {
+                        string filename = type + extension;
+                        var matching = files.Where(p => string.Equals(Path.GetFileName(p), filename, StringComparison.OrdinalIgnoreCase))
+                            .Concat(new[] { Path.Combine(cache, number + "_" + filename) });
+                        foreach (string image in matching)
+                        {
+                            var cover = TryReadArtwork(image, 480);
+                            if (cover != null) return cover;
+                        }
+                    }
+                }
+                catch (Exception e) when (IsFileError(e) || e is FormatException) { }
+            }
+            return artworkCache == null ? null : TryReadArtwork(CachedArtworkFile(artworkCache, id), 720);
+        }
+
+        private static BitmapSource TryReadArtwork(string path, int bound)
+        {
+            try { return File.Exists(path) ? GameCatalog.ReadSizedPicture(path, bound) : null; }
+            catch (Exception e) when (IsFileError(e) || e is FormatException) { return null; }
+        }
+
+        private static string CachedArtworkFile(string folder, uint id) => Path.Combine(folder, id.ToString(CultureInfo.InvariantCulture) + ".png");
+
+        internal static async Task<BitmapSource> FindMissingArtwork(uint id, string cache)
+        {
+            var cover = await DownloadArtwork(id, 720).ConfigureAwait(false);
+            if (cover == null) return null;
+            string destination = CachedArtworkFile(cache, id);
+            string staging = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                string cache = Path.Combine(root, "appcache", "librarycache");
-                string number = id.ToString(CultureInfo.InvariantCulture);
-                string dir = Path.Combine(cache, number);
-                var files = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.jpg", SearchOption.AllDirectories) : new string[0];
-                foreach (string type in new[] { "library_header", "header", "library_hero", "library_capsule", "library_600x900" })
-                {
-                    string filename = type + ".jpg";
-                    string image = files.FirstOrDefault(p => string.Equals(Path.GetFileName(p), filename, StringComparison.OrdinalIgnoreCase))
-                        ?? Path.Combine(cache, number + "_" + filename);
-                    if (File.Exists(image)) return GameCatalog.ReadSizedPicture(image, 480);
-                }
+                Directory.CreateDirectory(cache);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(cover));
+                using (var output = File.Open(staging, FileMode.CreateNew)) encoder.Save(output);
+                if (File.Exists(destination)) File.Replace(staging, destination, null);
+                else File.Move(staging, destination);
             }
-            catch (Exception e) when (IsFileError(e) || e is FormatException) { }
+            catch (Exception e) when (IsFileError(e)) { }
+            finally { try { File.Delete(staging); } catch (Exception e) when (IsFileError(e)) { } }
+            return cover;
+        }
+
+        private static async Task<BitmapSource> DownloadArtwork(uint id, int bound)
+        {
+            string app = id.ToString(CultureInfo.InvariantCulture);
+            using (var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8), MaxResponseContentBufferSize = 4 * 1024 * 1024 })
+            foreach (string url in new[] {
+                "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/" + app + "/header.jpg",
+                "https://cdn.cloudflare.steamstatic.com/steam/apps/" + app + "/header.jpg",
+                "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/" + app + "/library_hero.jpg" })
+            {
+                try
+                {
+                    byte[] bytes = await client.GetByteArrayAsync(url).ConfigureAwait(false);
+                    using (var stream = new MemoryStream(bytes)) return GameCatalog.ReadSizedPicture(stream, bound);
+                }
+                catch (Exception e) when (e is HttpRequestException || e is TaskCanceledException || IsFileError(e) || e is FormatException) { }
+            }
             return null;
         }
 
         internal static async Task<BitmapSource> RefreshArtwork(uint id)
         {
-            string app = id.ToString(CultureInfo.InvariantCulture);
-            string url = "https://cdn.cloudflare.steamstatic.com/steam/apps/" + app + "/header.jpg";
-            try
-            {
-                using (var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8), MaxResponseContentBufferSize = 4 * 1024 * 1024 })
-                {
-                    byte[] bytes = await client.GetByteArrayAsync(url).ConfigureAwait(false);
-                    using (var stream = new MemoryStream(bytes)) return GameCatalog.ReadSizedPicture(stream, 1280);
-                }
-            }
-            catch (Exception e) when (e is HttpRequestException || e is TaskCanceledException || e is IOException ||
-                e is NotSupportedException || e is FormatException)
-            {
-                var cached = Artwork(Locate(), id) as BitmapSource;
-                if (cached != null) return cached;
-                throw new IOException("Steam artwork is unavailable for this app.", e);
-            }
+            return await DownloadArtwork(id, 1280).ConfigureAwait(false) ?? Artwork(Locate(), id) as BitmapSource ??
+                throw new IOException("Steam artwork is unavailable for this app.");
         }
 
         public static string ActiveUser()

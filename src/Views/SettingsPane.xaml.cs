@@ -15,6 +15,7 @@ namespace GameShelf
         internal event Action LibrarySyncChanged;
         internal event Action ResponsiveScalingChanged;
         internal event Action UiSoundsChanged;
+        internal event Action UpdateNotificationsChanged;
         internal event Action HoverArtworkChanged;
         internal event Action CornerArtworkRequested;
         internal event Action ClearCornerArtworkRequested;
@@ -41,8 +42,16 @@ namespace GameShelf
             ReducedTrayMemoryToggle.IsChecked = preferences.ReducedTrayMemory;
             UpdateTrayMemoryNotice();
             UiSoundsToggle.IsChecked = preferences.UiSoundsEnabled;
+            UpdateNotificationsToggle.IsChecked = !preferences.DisableUpdateNotifications;
+#if APPDEX_MANUAL_DOWNLOAD
+            UpdateNotificationsToggle.Visibility = Visibility.Collapsed;
+#else
+            if (AppBuild.IsPreview) UpdateNotificationsToggle.Visibility = Visibility.Collapsed;
+#endif
             HoverArtworkToggle.IsChecked = !preferences.DisableHoverArtwork;
             SteamSyncToggle.IsChecked = preferences.SyncSteam;
+            SteamPlaytimeToggle.IsChecked = preferences.SyncSteamPlaytime;
+            UpdateSteamPlaytimeVisibility();
             EpicSyncToggle.IsChecked = preferences.SyncEpic;
             if (preferences.EasterEgg == EasterEggState.Unlocked || preferences.EasterEgg == EasterEggState.Armed)
             {
@@ -65,6 +74,20 @@ namespace GameShelf
         {
             QuickModifiers.BringIntoView();
             QuickModifiers.Focus();
+        }
+
+        internal void FocusSteamPlaytime()
+        {
+            SettingsTabs.SelectedIndex = 0;
+            SteamPlaytimeToggle.BringIntoView();
+            SteamPlaytimeToggle.Focus();
+        }
+
+        internal void FocusUpdateNotifications()
+        {
+            SettingsTabs.SelectedIndex = 0;
+            UpdateNotificationsToggle.BringIntoView();
+            UpdateNotificationsToggle.Focus();
         }
 
         private void OpenShortcutManager(object sender, RoutedEventArgs e)
@@ -161,9 +184,16 @@ namespace GameShelf
         {
             if (refreshing) return;
             preferences.SyncSteam = SteamSyncToggle.IsChecked == true;
+            preferences.SetGlobalSteamPlaytime(SteamPlaytimeToggle.IsChecked == true);
             preferences.SyncEpic = EpicSyncToggle.IsChecked == true;
+            UpdateSteamPlaytimeVisibility();
             save();
             LibrarySyncChanged?.Invoke();
+        }
+
+        private void UpdateSteamPlaytimeVisibility()
+        {
+            SteamPlaytimeNote.Visibility = preferences.SyncSteamPlaytime ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void ChangeUiSounds(object sender, RoutedEventArgs e)
@@ -172,6 +202,14 @@ namespace GameShelf
             preferences.UiSoundsEnabled = UiSoundsToggle.IsChecked == true;
             save();
             UiSoundsChanged?.Invoke();
+        }
+
+        private void ChangeUpdateNotifications(object sender, RoutedEventArgs e)
+        {
+            if (refreshing) return;
+            preferences.DisableUpdateNotifications = UpdateNotificationsToggle.IsChecked != true;
+            save();
+            UpdateNotificationsChanged?.Invoke();
         }
 
         private void ChangeHoverArtwork(object sender, RoutedEventArgs e)

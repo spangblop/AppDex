@@ -34,7 +34,7 @@ namespace GameShelf
         {
             var features = new UniformGrid { Columns = Math.Min(2, WhatsNew.Features.Length) };
             foreach (var feature in WhatsNew.Features)
-                features.Children.Add(WhatsNewCard(feature.Preview, feature.Heading, WhatsNewAction(feature.Feature)));
+                features.Children.Add(WhatsNewCard(feature.Feature, feature.Preview, feature.Heading, WhatsNewAction(feature.Feature)));
             features.SizeChanged += delegate
             {
                 int columns = features.ActualWidth >= 560 ? Math.Min(2, WhatsNew.Features.Length) : 1;
@@ -64,17 +64,21 @@ namespace GameShelf
         {
             switch (feature)
             {
-                case WhatsNewFeature.AnonymousFeedback:
-                    return () => OpenAnonymousFeedback(ClosePanel);
+                case WhatsNewFeature.SteamPlaytime:
+                    return () => ShowSettings(focusSteamPlaytime: true);
+                case WhatsNewFeature.UpdateNotifications:
+                    return () => ShowSettings(focusUpdateNotifications: true);
+                case WhatsNewFeature.Credits:
+                    return () => OpenCredits(null, null);
                 default:
                     return null;
             }
         }
 
-        private FrameworkElement WhatsNewCard(string previewFile, string title, Action open)
+        private FrameworkElement WhatsNewCard(WhatsNewFeature feature, string previewFile, string title, Action open)
         {
             FrameworkElement image = previewFile == null
-                ? new Border { Background = new VisualBrush(FeedbackHeaderButton) { Stretch = Stretch.Uniform }, IsHitTestVisible = false }
+                ? WhatsNewPreview(feature)
                 : (FrameworkElement)new Image {
                     Source = new BitmapImage(new Uri("pack://application:,,,/AppDex;component/Assets/WhatsNew/" + previewFile)),
                     Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center };
@@ -101,6 +105,59 @@ namespace GameShelf
             return new Border {
                 Style = (Style)FindResource("SettingsCard"), Padding = padding, Margin = margin, Child = content
             };
+        }
+
+        private FrameworkElement WhatsNewPreview(WhatsNewFeature feature)
+        {
+            var preview = new StackPanel { Width = 180, Margin = new Thickness(5) };
+            TextBlock Label(string text, double size, bool accent = false)
+            {
+                var label = new TextBlock { Text = text, FontSize = size, TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 2, 0, 2) };
+                label.SetResourceReference(ForegroundProperty, accent ? "AppAccentText" : "AppText");
+                return label;
+            }
+            switch (feature)
+            {
+                case WhatsNewFeature.SteamPlaytime:
+                    preview.Children.Add(Label("Library sync", 13));
+                    var sync = new CheckBox { Content = "Sync Steam playtime", IsChecked = true,
+                        Style = (Style)FindResource("SettingSwitch"), Focusable = false };
+                    preview.Children.Add(sync);
+                    break;
+                case WhatsNewFeature.UpdateDetection:
+                    preview.Children.Add(Label("↻  Checking for updates", 13));
+                    var available = new Border { Padding = new Thickness(6), CornerRadius = new CornerRadius(5) };
+                    available.SetResourceReference(BackgroundProperty, "AppAccent");
+                    var update = Label("Update available", 15);
+                    update.SetResourceReference(ForegroundProperty, "AppAccentInk");
+                    available.Child = update;
+                    preview.Children.Add(available);
+                    break;
+                case WhatsNewFeature.UpdateNotifications:
+                    var notice = new Border { Padding = new Thickness(8), BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(6) };
+                    notice.SetResourceReference(BackgroundProperty, "AppControl");
+                    notice.SetResourceReference(Border.BorderBrushProperty, "AppEdge");
+                    notice.Child = new StackPanel { Children = { Label("Update available", 15, true),
+                        Label("A new version is ready.", 12) } };
+                    preview.Children.Add(notice);
+                    break;
+                case WhatsNewFeature.Credits:
+                    preview.Children.Add(Label("Credits", 17));
+                    preview.Children.Add(Label("Developer · Spangblop", 12));
+                    preview.Children.Add(Label("Early testers / adopters", 12));
+                    break;
+                case WhatsNewFeature.StartupFix:
+                    preview.Children.Add(Label("Steam library sync", 15));
+                    preview.Children.Add(Label("✓  Startup fixed", 15, true));
+                    break;
+                case WhatsNewFeature.SmallerApp:
+                    preview.Children.Add(Label("2.52 MB → 1.49 MB", 14));
+                    preview.Children.Add(Label("−41%", 27, true));
+                    break;
+            }
+            return new Viewbox { Stretch = Stretch.Uniform, Child = preview, IsHitTestVisible = false };
         }
     }
 }

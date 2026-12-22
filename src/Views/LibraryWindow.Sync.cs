@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
@@ -15,6 +16,18 @@ namespace GameShelf
         private readonly HashSet<string> syncingStores = new HashSet<string>();
         private readonly Dictionary<string, string> syncErrors = new Dictionary<string, string>();
         private int syncRevision;
+        private bool awaitingSteamIdentityScan;
+        private Dictionary<uint, long> steamPlaytimes;
+        private bool HasSteamPlaytimeLinks => preferences.GlobalSteamPlaytime ||
+            Games.Any(game => game.SteamId != 0 && preferences.SteamPlaytimeLinked(game.Id));
+
+        private void SetGameSteamPlaytime(Game game, bool linked)
+        {
+            if (game.SteamId == 0) return;
+            preferences.SetSteamPlaytimeLink(game.Id, linked);
+            QueuePreferences();
+            UpdateLibrarySync();
+        }
 
         private void ToggleEmptyLibrarySync(object sender, RoutedEventArgs e)
         {
@@ -41,9 +54,14 @@ namespace GameShelf
         {
             librarySync.Tick += delegate { PollLibrarySync(); };
             Closed += delegate { librarySync.Stop(); syncRevision++; };
+            awaitingSteamIdentityScan = catalog.NeedsSteamInstallDirectoryRepair;
             UpdateLibrarySync();
-            if (!preferences.SyncSteam && catalog.NeedsSteamNameRepair && !AppBuild.IsPreview)
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                if (libraryClosed || catalog.LoadError != null || AppBuild.IsPreview || preferences.SyncSteam || HasSteamPlaytimeLinks ||
+                    !(catalog.NeedsSteamNameRepair || catalog.NeedsSteamInstallDirectoryRepair)) return;
                 RefreshStore("Steam", SteamLocation.ScanInstalled, result => result.Scan != null && catalog.RepairSteamNames(result.Scan.Titles));
+            }));
         }
 
         private void UpdateLibrarySync()
@@ -55,13 +73,16 @@ namespace GameShelf
 
             syncRevision++;
             syncErrors.Clear();
+            bool hadPlaytimes = steamPlaytimes != null;
+            if (!HasSteamPlaytimeLinks) steamPlaytimes = null;
+            if (hadPlaytimes && trackedActivity != null) ShowActivity(trackedActivity);
             foreach (var game in Games)
             {
                 if ((game.SteamId != 0 && !preferences.SyncSteam) ||
                     (game.Settings.EpicUri != null && !preferences.SyncEpic))
                     game.SetInstallation(null);
             }
-            if (preferences.SyncSteam || preferences.SyncEpic)
+            if (preferences.SyncSteam || preferences.SyncEpic || HasSteamPlaytimeLinks)
             {
                 librarySync.Start();
                 Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
@@ -75,39 +96,85 @@ namespace GameShelf
         private void PollLibrarySync()
         {
             if (backupBusy || bulkModImportBusy || tileDrag != null || pressedTile != null || DrawerContent.Content is ImportPane) return;
-            if (preferences.SyncSteam && !syncingStores.Contains("Steam"))
-                RefreshStore("Steam", SteamLocation.ScanInstalled, result => result.Scan != null && catalog.SyncSteam(result.Scan, result.Client));
-            if (preferences.SyncEpic && !syncingStores.Contains("Epic Games"))
+            bool syncInstalled = preferences.SyncSteam;
+            bool includePlaytime = HasSteamPlaytimeLinks;
+            if (!syncInstalled && !preferences.SyncEpic && !includePlaytime)
+            {
+                librarySync.Stop();
+                steamPlaytimes = null;
+                return;
+            }
+            if ((syncInstalled || includePlaytime) && !syncingStores.Contains("Steam"))
+            {
+                bool repairSteamIdentity = !syncInstalled && (catalog.NeedsSteamNameRepair || catalog.NeedsSteamInstallDirectoryRepair);
+                RefreshStore("Steam", () =>
+                {
+                    var result = syncInstalled || repairSteamIdentity ? SteamLocation.ScanInstalled() :
+                        (Scan: (SteamScan)null, Client: SteamLibrary.Locate());
+                    return (result.Scan, result.Client, Playtimes: includePlaytime ? SteamLibrary.ReadPlaytimes(result.Client) : null);
+                }, result =>
+                {
+                    bool changed = result.Scan != null && (syncInstalled ? catalog.SyncSteam(result.Scan, result.Client) :
+                        catalog.RepairSteamNames(result.Scan.Titles));
+                    if (includePlaytime && (!ReferenceEquals(steamPlaytimes, result.Playtimes) || changed))
+                    {
+                        steamPlaytimes = result.Playtimes;
+                        if (trackedActivity != null) ShowActivity(trackedActivity);
+                    }
+                    return changed;
+                });
+            }
+            if (preferences.SyncEpic && !awaitingSteamIdentityScan && !syncingStores.Contains("Epic Games"))
                 RefreshStore("Epic Games", AppDiscovery.ScanInstalledEpic, scan => catalog.SyncEpic(scan.Apps, scan.Complete));
         }
 
         private async void RefreshStore<T>(string source, Func<T> scan, Func<T, bool> apply)
         {
-            syncingStores.Add(source);
+            if (libraryClosed || !syncingStores.Add(source)) return;
             int revision = syncRevision;
+            T result = default;
+            Exception failure = null;
             try
             {
-                var result = await Task.Run(() =>
+                result = await Task.Run(() =>
                 {
                     PollingDiagnostics.Record(source == "Steam" ? PollSource.SteamLibrary : PollSource.EpicLibrary);
                     return scan();
-                });
-                if (revision != syncRevision || backupBusy || bulkModImportBusy || tileDrag != null || pressedTile != null || DrawerContent.Content is ImportPane) return;
-                if (apply(result)) CommitPreferences();
-                syncErrors.Remove(source);
+                }).ConfigureAwait(false);
             }
-            catch (Exception error)
+            catch (Exception error) { failure = error; }
+
+            // A scan may have been started before the WPF message loop, so don't rely on an implicit await context.
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => CompleteStoreRefresh(source, revision, result, failure, apply)));
+        }
+
+        private void CompleteStoreRefresh<T>(string source, int revision, T result, Exception failure, Func<T, bool> apply)
+        {
+            try
             {
-                if (revision == syncRevision && (!syncErrors.TryGetValue(source, out string previous) || previous != error.Message))
+                if (libraryClosed || revision != syncRevision || backupBusy || bulkModImportBusy || tileDrag != null || pressedTile != null ||
+                    DrawerContent.Content is ImportPane) return;
+                if (failure == null)
                 {
-                    syncErrors[source] = error.Message;
-                    AnnounceError("Couldn't sync " + source + ". " + error.Message);
+                    try
+                    {
+                        if (apply(result)) CommitPreferences();
+                        syncErrors.Remove(source);
+                    }
+                    catch (Exception error) { failure = error; }
+                }
+                if (failure != null && (!syncErrors.TryGetValue(source, out string previous) || previous != failure.Message))
+                {
+                    syncErrors[source] = failure.Message;
+                    AnnounceError("Couldn't sync " + source + ". " + failure.Message);
                 }
             }
             finally
             {
                 syncingStores.Remove(source);
-                if (revision != syncRevision && librarySync.IsEnabled) PollLibrarySync();
+                if (source == "Steam") awaitingSteamIdentityScan = false;
+                if (!libraryClosed && revision != syncRevision && librarySync.IsEnabled) PollLibrarySync();
             }
         }
     }

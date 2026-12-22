@@ -66,6 +66,13 @@
           </StackPanel>
           <Button x:Name="OpenFolderButton" Content="Open install folder" Click="OpenInstallFolder"
               Style="{StaticResource ActionButton}" HorizontalAlignment="Left" Margin="0,9,0,0" Visibility="Collapsed"/>
+          <StackPanel x:Name="SteamPlaytimeFields" Visibility="Collapsed" Margin="0,6,0,0">
+            <CheckBox x:Name="SteamPlaytimeLink" Content="Link Steam's playtime for this game" Style="{StaticResource SettingSwitch}"
+                Checked="ChangeSteamPlaytimeLink" Unchecked="ChangeSteamPlaytimeLink"/>
+            <TextBlock Margin="5,0,0,2" FontSize="12">
+              <Hyperlink Click="OpenGlobalSteamPlaytime" Foreground="{DynamicResource AppMuted}" TextDecorations="None">Link for all Steam games</Hyperlink>
+            </TextBlock>
+          </StackPanel>
           <Label Content="App picture" Style="{StaticResource FieldLabel}" Margin="0,16,0,0"/>
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>

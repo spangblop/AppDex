@@ -32,6 +32,9 @@ namespace GameShelf
         internal event Action Completed;
         internal event Action Closed;
         internal event Action ResetActivity;
+        internal event Action<bool> SteamPlaytimeLinkChanged;
+        internal event Action GlobalSteamPlaytimeRequested;
+        private bool refreshingSteamPlaytime;
         internal Func<Game, int, int, string> ValidateShortcut;
         internal Func<Game, GameSettings, string> ValidateShortcuts;
         private bool recordingShortcut;
@@ -67,7 +70,22 @@ namespace GameShelf
             PlayStatsFields.Visibility = game == null ? Visibility.Collapsed : Visibility.Visible;
             steamId = game == null ? 0 : game.SteamId;
             SteamPicture.Visibility = steamId != 0 ? Visibility.Visible : Visibility.Collapsed;
+            SteamPlaytimeFields.Visibility = steamId != 0 && !AppBuild.IsPreview ? Visibility.Visible : Visibility.Collapsed;
         }
+
+        internal void SetSteamPlaytimeLinked(bool linked)
+        {
+            refreshingSteamPlaytime = true;
+            SteamPlaytimeLink.IsChecked = linked;
+            refreshingSteamPlaytime = false;
+        }
+
+        private void ChangeSteamPlaytimeLink(object sender, RoutedEventArgs e)
+        {
+            if (!refreshingSteamPlaytime && steamId != 0) SteamPlaytimeLinkChanged?.Invoke(SteamPlaytimeLink.IsChecked == true);
+        }
+
+        private void OpenGlobalSteamPlaytime(object sender, RoutedEventArgs e) => GlobalSteamPlaytimeRequested?.Invoke();
 
         private void Cancel(object sender, RoutedEventArgs e) { if (Closed != null) Closed(); }
 

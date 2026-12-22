@@ -7,7 +7,7 @@ namespace GameShelf
     internal enum PollSource
     {
         ReleaseSignal, ReleaseMetadata, SteamLibrary, EpicLibrary, Playtime, Controller, LaunchTimeout, MemoryDisplay,
-        TrayPlaytime, TraySteamLibrary, TrayEpicLibrary, TrayWindowStatus, Count
+        TrayPlaytime, TraySteamLibrary, TrayEpicLibrary, TrayWindowStatus, TrayReleaseSignal, TrayReleaseMetadata, Count
     }
 
     internal static class PollingDiagnostics

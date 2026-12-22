@@ -20,7 +20,12 @@ namespace GameShelf
         private const string ViewSignalPrefix = @"Local\AppDex.ReducedMemory.Window.";
         private const int TrayWorkingSetOffset = sizeof(long);
         internal const int TrayPollsOffset = TrayWorkingSetOffset + sizeof(long);
-        private const int SharedStatusSize = TrayPollsOffset + PollingDiagnostics.TrayBytes;
+        internal const int UpdateNotificationOffset = TrayPollsOffset + PollingDiagnostics.TrayBytes;
+#if !APPDEX_MANUAL_DOWNLOAD
+        private const int SharedStatusSize = UpdateNotificationOffset + UpdateTrayNotifications.SharedBytes;
+#else
+        private const int SharedStatusSize = UpdateNotificationOffset;
+#endif
         private readonly string profileDirectory;
         private readonly string activityFile;
         private readonly int session;
@@ -43,6 +48,13 @@ namespace GameShelf
         private Process window;
         private bool stopping;
         private bool syncSteam, syncEpic;
+        private bool awaitingSteamIdentityScan;
+#if !APPDEX_MANUAL_DOWNLOAD
+        private readonly UpdateTrayNotifications updateNotices;
+        private readonly AppUpdates.Poller updatePoller;
+        private CancellationTokenSource updateCheck;
+        private int ticksUntilUpdate;
+#endif
 
         private ReducedMemoryTray(Forms.NotifyIcon tray, Forms.ToolStripItem quickItem, Forms.Timer timer,
             EventWaitHandle reveal, MemoryMappedViewAccessor activityHandoff, string viewId, string profileDirectory)
@@ -54,6 +66,10 @@ namespace GameShelf
             this.activityHandoff = activityHandoff;
             this.viewId = viewId;
             this.profileDirectory = profileDirectory;
+#if !APPDEX_MANUAL_DOWNLOAD
+            updateNotices = new UpdateTrayNotifications(tray, () => ShowWindow(), activityHandoff);
+            updatePoller = new AppUpdates.Poller(tray: activityHandoff);
+#endif
             activityFile = Path.Combine(profileDirectory, "activity.json");
             using (var process = Process.GetCurrentProcess()) session = process.SessionId;
         }
@@ -94,6 +110,9 @@ namespace GameShelf
                 {
                     if (e.Button == Forms.MouseButtons.Left) host.ShowWindow();
                 };
+#if !APPDEX_MANUAL_DOWNLOAD
+                tray.BalloonTipClicked += delegate { host.ShowWindow(); };
+#endif
                 timer.Tick += delegate { host.Tick(); };
 
                 dispatch.CreateControl();
@@ -121,8 +140,12 @@ namespace GameShelf
         {
             catalog = new GameCatalog(profileDirectory);
             var preferences = LibraryPreferences.Load(catalog.PreferencesFile);
+#if !APPDEX_MANUAL_DOWNLOAD
+            updateNotices.SetEnabled(!preferences.DisableUpdateNotifications);
+#endif
             syncSteam = preferences.SyncSteam;
             syncEpic = preferences.SyncEpic;
+            awaitingSteamIdentityScan = syncEpic && catalog.NeedsSteamInstallDirectoryRepair;
             syncErrors.Clear();
             hotkeys = new LaunchHotkeys(() => ShowWindow("quick"), game => OpenGame(game, null),
                 preferences.QuickLaunchModifiers ?? LaunchHotkeys.DefaultModifiers,
@@ -134,6 +157,9 @@ namespace GameShelf
             if (unavailable != null) Notify(unavailable);
             Record(false);
             ticksUntilSync = 0;
+#if !APPDEX_MANUAL_DOWNLOAD
+            ticksUntilUpdate = 0;
+#endif
             timer.Interval = 3000;
             timer.Start();
         }
@@ -141,6 +167,10 @@ namespace GameShelf
         private void StopTray(bool handOffRecentSample = false)
         {
             if (hotkeys == null) return;
+#if !APPDEX_MANUAL_DOWNLOAD
+            updateCheck?.Cancel();
+            updateNotices.Close();
+#endif
             timer.Stop();
             Record(true, handOffRecentSample);
             hotkeys.Dispose();
@@ -198,6 +228,14 @@ namespace GameShelf
         {
             if (window == null)
             {
+#if !APPDEX_MANUAL_DOWNLOAD
+                updateNotices.Tick();
+                if (ticksUntilUpdate-- <= 0)
+                {
+                    CheckTrayUpdates();
+                    ticksUntilUpdate = 4;
+                }
+#endif
                 Record(false, background: true);
                 if (ticksUntilSync-- <= 0)
                 {
@@ -212,6 +250,24 @@ namespace GameShelf
             }
         }
 
+#if !APPDEX_MANUAL_DOWNLOAD
+        private async void CheckTrayUpdates()
+        {
+            if (stopping || window != null || updateCheck != null || AppBuild.IsPreview) return;
+            using (var check = new CancellationTokenSource())
+            {
+                updateCheck = check;
+                try
+                {
+                    var update = await updatePoller.Check(check.Token);
+                    if (!check.IsCancellationRequested && !stopping && window == null) updateNotices.Notify(update);
+                }
+                catch (OperationCanceledException) when (check.IsCancellationRequested) { }
+                finally { updateCheck = null; }
+            }
+        }
+#endif
+
         private void PollLibrarySync()
         {
             if (catalog == null || catalog.LoadError != null) return;
@@ -220,7 +276,12 @@ namespace GameShelf
                 {
                     if (scan.Scan != null) target.SyncSteam(scan.Scan, scan.Client);
                 });
-            if (syncEpic)
+            else if (awaitingSteamIdentityScan)
+                RefreshStore("Steam", SteamLocation.ScanInstalled, (target, scan) =>
+                {
+                    if (scan.Scan != null) target.RepairSteamNames(scan.Scan.Titles);
+                });
+            if (syncEpic && !awaitingSteamIdentityScan)
                 RefreshStore("Epic Games", AppDiscovery.ScanInstalledEpic, (target, scan) => target.SyncEpic(scan.Apps, scan.Complete));
         }
 
@@ -245,7 +306,11 @@ namespace GameShelf
                     Notify("Couldn't sync " + source + ". " + error.Message);
                 }
             }
-            finally { syncingStores.Remove(source); }
+            finally
+            {
+                syncingStores.Remove(source);
+                if (source == "Steam" && target == catalog) awaitingSteamIdentityScan = false;
+            }
         }
 
         private void WindowExited()

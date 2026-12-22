@@ -141,7 +141,7 @@ namespace GameShelf
             headerDropdowns = new Control[] { StartupPicker, SortPicker, SourcePicker, PreviewSortButton, PreviewSourceButton,
                 ImportButton, AddGameButton, ToolsButton, DiceButton };
             Title = AppBuild.Name;
-            BuildNumber.Content = "Build " + AppBuild.VersionLabel;
+            BuildNumber.Content = "Build " + AppBuild.VersionLabel + " · Credits";
             WhatsNewButton.Visibility = WhatsNew.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
 #if !APPDEX_MANUAL_DOWNLOAD
             UpdateAvailableButton.Click += OpenAvailableUpdate;
@@ -233,7 +233,7 @@ namespace GameShelf
 
         private void OpenSettings(object sender, RoutedEventArgs e) => ShowSettings();
 
-        private void ShowSettings()
+        private void ShowSettings(bool focusSteamPlaytime = false, Action back = null, bool focusUpdateNotifications = false)
         {
             try
             {
@@ -248,7 +248,7 @@ namespace GameShelf
                     ApplyWindowChrome();
                     RenderLibrary();
                 }, ResizeTiles, Path.GetDirectoryName(catalog.PreferencesFile));
-                settings.Closed += ClosePanel;
+                settings.Closed += back == null ? (Action)ClosePanel : () => { settings.CommitAppearance(); back(); };
                 settings.HighlightChanged += HighlightAppearance;
                 settings.LibrarySyncChanged += UpdateLibrarySync;
                 settings.ResponsiveScalingChanged += () => ApplyResponsiveSizing(ClientArea.RenderSize);
@@ -259,6 +259,13 @@ namespace GameShelf
                 {
                     if (!preferences.UiSoundsEnabled) uiSounds.Stop();
                 };
+#if !APPDEX_MANUAL_DOWNLOAD
+                settings.UpdateNotificationsChanged += delegate
+                {
+                    UpdateNotificationPreferenceChanged?.Invoke(UpdateNotificationsEnabled);
+                    if (UpdateNotificationsEnabled && availableUpdate != null) UpdateFound?.Invoke(availableUpdate);
+                };
+#endif
                 settings.HoverArtworkChanged += delegate
                 {
                     if (preferences.DisableHoverArtwork && customCornerArtwork == null) ClearArtworkHover();
@@ -267,6 +274,8 @@ namespace GameShelf
                 settings.CornerArtworkRequested += () => ChooseCustomCornerArtwork(settings);
                 settings.ClearCornerArtworkRequested += () => RemoveCustomCornerArtwork(settings);
                 ShowPanel("Settings", settings);
+                if (focusSteamPlaytime) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(settings.FocusSteamPlaytime));
+                if (focusUpdateNotifications) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(settings.FocusUpdateNotifications));
             }
             catch (Exception error) { AnnounceError("Couldn't open settings. " + error.Message); }
         }
@@ -427,8 +436,6 @@ namespace GameShelf
             }
         }
 
-        private void OpenCredits(object sender, RoutedEventArgs e) => ShowPanel("Credits", new StackPanel());
-
         private void FullscreenClick(object sender, RoutedEventArgs e) { ToggleFullscreen(); }
 
         private void ToggleFullscreen()
@@ -508,6 +515,16 @@ namespace GameShelf
             string title = game == null ? (website ? "Add website" : "Add app") : (website ? "Edit website" : "Edit app");
             if (addInstance) title = "Add new instance";
             else if (profile != null && !focusShortcut) title = "Edit instances";
+            if (game != null && game.SteamId != 0 && !AppBuild.IsPreview)
+            {
+                editor.SetSteamPlaytimeLinked(preferences.SteamPlaytimeLinked(game.Id));
+                editor.SteamPlaytimeLinkChanged += linked => SetGameSteamPlaytime(game, linked);
+                editor.GlobalSteamPlaytimeRequested += () => ShowSettings(focusSteamPlaytime: true, back: () =>
+                {
+                    editor.SetSteamPlaytimeLinked(preferences.SteamPlaytimeLinked(game.Id));
+                    ShowPanel(title, editor);
+                });
+            }
             ShowPanel(title, editor);
             if (focusShortcut) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => editor.FocusShortcut(profile)));
             else if (addInstance) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(editor.PrepareNewInstance));
@@ -558,11 +575,15 @@ namespace GameShelf
             bool resort = false;
             foreach (Game game in Games)
             {
-                GameActivity activity;
-                if (!book.Games.TryGetValue(game.Id, out activity)) continue;
-                resort |= (preferences.Sort == 0 && game.Launches != activity.Launches) ||
-                    (preferences.Sort == 1 && game.PlayTicks / TimeSpan.TicksPerMinute != activity.PlayTicks / TimeSpan.TicksPerMinute);
-                game.UpdateStatistics(activity.Launches, activity.PlayTicks, activity.Active.Length > 0);
+                book.Games.TryGetValue(game.Id, out GameActivity activity);
+                long launches = activity?.Launches ?? 0;
+                long ticks = activity?.PlayTicks ?? 0;
+                if (game.SteamId != 0 && preferences.SteamPlaytimeLinked(game.Id) && steamPlaytimes != null &&
+                    steamPlaytimes.TryGetValue(game.SteamId, out long steamTicks))
+                    ticks = steamTicks;
+                resort |= (preferences.Sort == 0 && game.Launches != launches) ||
+                    (preferences.Sort == 1 && game.PlayTicks / TimeSpan.TicksPerMinute != ticks / TimeSpan.TicksPerMinute);
+                game.UpdateStatistics(launches, ticks, activity?.Active.Length > 0);
                 game.UpdatePlaySession(activity);
             }
             var newLaunches = book.TakeNewLaunches();
@@ -603,6 +624,7 @@ namespace GameShelf
 
         internal void FlushPreferences()
         {
+            SaveFeedbackDraft();
             var settings = DrawerContent.Content as SettingsPane;
             if (settings != null) settings.CommitAppearance();
             preferenceWriter.Flush();
@@ -883,6 +905,13 @@ namespace GameShelf
 
         private void SetStatus(string message, bool error)
         {
+            if (!Dispatcher.CheckAccess())
+            {
+                if (!Dispatcher.HasShutdownStarted)
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => SetStatus(message, error)));
+                return;
+            }
+            if (libraryClosed) return;
             if (error) AppError.Write(Status, message);
             else Status.Text = message;
             var peer = UIElementAutomationPeer.FromElement(Status);
@@ -891,6 +920,13 @@ namespace GameShelf
 
         internal void AnnounceError(string message)
         {
+            if (!Dispatcher.CheckAccess())
+            {
+                if (!Dispatcher.HasShutdownStarted)
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => AnnounceError(message)));
+                return;
+            }
+            if (libraryClosed) return;
             SetStatus(message, true);
             ShowErrorToast(message);
         }

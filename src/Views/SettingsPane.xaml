@@ -118,6 +118,9 @@
               <Border Style="{StaticResource SettingsCard}">
                 <StackPanel>
                   <TextBlock Text="Feedback" Style="{StaticResource SettingsHeading}"/>
+                  <CheckBox x:Name="UpdateNotificationsToggle" Content="Update notifications" Style="{StaticResource SettingSwitch}"
+                      Checked="ChangeUpdateNotifications" Unchecked="ChangeUpdateNotifications"
+                      AutomationProperties.HelpText="Show a desktop notification when a new version is available."/>
                   <CheckBox x:Name="UiSoundsToggle" Content="UI sounds" Style="{StaticResource SettingSwitch}"
                       Checked="ChangeUiSounds" Unchecked="ChangeUiSounds"
                       AutomationProperties.HelpText="Play quiet sounds when hovering over game tiles, dropping tiles, launching games, or showing an error."/>
@@ -139,6 +142,11 @@
                   <TextBlock Text="Library sync" Style="{StaticResource SettingsHeading}"/>
                   <CheckBox x:Name="SteamSyncToggle" Content="Sync installed Steam games" Style="{StaticResource SettingSwitch}"
                       Checked="ChangeLibrarySync" Unchecked="ChangeLibrarySync"/>
+                  <CheckBox x:Name="SteamPlaytimeToggle" Content="Sync game play time with Steam" Style="{StaticResource SettingSwitch}"
+                      Checked="ChangeLibrarySync" Unchecked="ChangeLibrarySync"
+                      AutomationProperties.HelpText="Use the current Steam account's playtime for Steam games when available."/>
+                  <TextBlock x:Name="SteamPlaytimeNote" Text="Steam's totals update when its local playtime data refreshes."
+                      Visibility="Collapsed" Foreground="{DynamicResource AppMuted}" Margin="4,0,4,6" TextWrapping="Wrap"/>
                   <CheckBox x:Name="EpicSyncToggle" Content="Sync installed Epic Games titles" Style="{StaticResource SettingSwitch}"
                       Checked="ChangeLibrarySync" Unchecked="ChangeLibrarySync"/>
                   <TextBlock Text="Automatically add installed games while the launcher is open or in the tray. Uninstalled games keep their tiles and playtime."

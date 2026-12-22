@@ -6,12 +6,13 @@ using System.Media;
 
 namespace GameShelf
 {
-    internal enum UiCue { Hover, Drop, Launch, Notice, Vanish }
+    internal enum UiCue { Hover, Drop, Launch, Notice, Vanish, Laser, LaserClash, MorphoFlash }
 
     internal sealed class UiSounds : IDisposable
     {
         private const long MinimumGapMilliseconds = 110;
         private readonly HoverAudio hover = new HoverAudio();
+        private readonly HoverAudio clash = new HoverAudio("laserclash.wav", "laserclash-loop.wav");
         private readonly Dictionary<UiCue, SoundPlayer> players = new Dictionary<UiCue, SoundPlayer>();
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private long lastPlayed = -MinimumGapMilliseconds;
@@ -24,18 +25,18 @@ namespace GameShelf
                 hover.Play();
                 return;
             }
-            if (cue != UiCue.Vanish && clock.ElapsedMilliseconds - lastPlayed < MinimumGapMilliseconds) return;
-            if (!players.TryGetValue(cue, out SoundPlayer player))
+            if (cue == UiCue.LaserClash)
             {
-                string name = cue.ToString().ToLowerInvariant() + ".wav";
-                Stream stream = typeof(UiSounds).Assembly.GetManifestResourceStream("AppDex.Sounds." + name);
-                if (stream == null) return;
-                player = new SoundPlayer(stream);
-                players.Add(cue, player);
+                clash.Play();
+                return;
             }
+            if (cue != UiCue.Vanish && cue != UiCue.Laser && cue != UiCue.MorphoFlash &&
+                clock.ElapsedMilliseconds - lastPlayed < MinimumGapMilliseconds) return;
 
             try
             {
+                var player = GetPlayer(cue);
+                if (player == null) return;
                 player.Play();
                 current = player;
                 lastPlayed = clock.ElapsedMilliseconds;
@@ -46,18 +47,47 @@ namespace GameShelf
             }
         }
 
+        private SoundPlayer GetPlayer(UiCue cue)
+        {
+            if (players.TryGetValue(cue, out SoundPlayer player)) return player;
+            string name = cue.ToString().ToLowerInvariant() + ".wav";
+            Stream stream = typeof(UiSounds).Assembly.GetManifestResourceStream("AppDex.Sounds." + name);
+            if (stream == null) return null;
+            player = new SoundPlayer(stream);
+            players.Add(cue, player);
+            return player;
+        }
+
+        internal void Prepare(UiCue cue)
+        {
+            if (cue == UiCue.LaserClash) { clash.Prepare(); return; }
+            try { GetPlayer(cue)?.Load(); }
+            catch (Exception error) when (error is IOException || error is InvalidOperationException || error is TimeoutException) { }
+        }
+
+        internal void Stop(UiCue cue)
+        {
+            if (cue == UiCue.LaserClash) { clash.Stop(); return; }
+            if (!players.TryGetValue(cue, out var player) || !ReferenceEquals(current, player)) return;
+            player.Stop();
+            current = null;
+            lastPlayed = -MinimumGapMilliseconds;
+        }
+
         internal void Stop()
         {
             current?.Stop();
             current = null;
             lastPlayed = -MinimumGapMilliseconds;
             hover.Stop();
+            clash.Stop();
         }
 
         public void Dispose()
         {
             Stop();
             hover.Dispose();
+            clash.Dispose();
             foreach (var player in players.Values)
             {
                 player.Stream.Dispose();

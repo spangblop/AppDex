@@ -14,7 +14,7 @@ namespace GameShelf
     internal static class AppError
     {
         // Use these presenters whenever a new user-facing error is added.
-        private const string ArtworkPath = "Assets/ModProviders/Thunderstore-setup-error.png";
+        private const string ArtworkPath = "Assets/ModProviders/Thunderstore-setup-error.jpg";
         private static readonly Lazy<ImageSource> artwork = new Lazy<ImageSource>(() =>
         {
             var image = new BitmapImage();

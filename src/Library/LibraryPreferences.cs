@@ -50,6 +50,7 @@ namespace GameShelf
         [DataMember(EmitDefaultValue = false)] public Dictionary<string, AppearancePreset> LayoutLooks;
         [DataMember(EmitDefaultValue = false)] public Dictionary<string, bool> LayoutPinnedRails;
         [DataMember(EmitDefaultValue = false)] public bool UiSoundsEnabled;
+        [DataMember(EmitDefaultValue = false)] public bool DisableUpdateNotifications;
         [DataMember(EmitDefaultValue = false)] public bool DisableHoverArtwork;
         [DataMember(EmitDefaultValue = false)] public EasterEggState EasterEgg;
         [DataMember(EmitDefaultValue = false)] public bool FreddyScareSeen;
@@ -73,6 +74,8 @@ namespace GameShelf
         [DataMember(EmitDefaultValue = false)] public string CurseForgeDataFolder;
         [DataMember(EmitDefaultValue = false)] public string ModrinthDataFolder;
         [DataMember(EmitDefaultValue = false)] public bool SyncSteam;
+        [DataMember(EmitDefaultValue = false)] public bool SyncSteamPlaytime;
+        [DataMember(EmitDefaultValue = false)] public Dictionary<string, bool> SteamPlaytimeOverrides = new Dictionary<string, bool>(StringComparer.Ordinal);
         [DataMember(EmitDefaultValue = false)] public bool SyncEpic;
         [DataMember] public List<string> Order = new List<string>();
         [DataMember] public List<string> Pins = new List<string>();
@@ -84,6 +87,26 @@ namespace GameShelf
         {
             get => reducedTrayMemory ?? false;
             set => reducedTrayMemory = value;
+        }
+
+        internal bool GlobalSteamPlaytime => SyncSteamPlaytime;
+
+        internal bool SteamPlaytimeLinked(string gameId) => SteamPlaytimeOverrides.TryGetValue(gameId, out bool linked)
+            ? linked : GlobalSteamPlaytime;
+
+        internal void SetSteamPlaytimeLink(string gameId, bool linked)
+        {
+            if (linked == GlobalSteamPlaytime) SteamPlaytimeOverrides.Remove(gameId);
+            else SteamPlaytimeOverrides[gameId] = linked;
+        }
+
+        internal void SetGlobalSteamPlaytime(bool enabled)
+        {
+            if (SyncSteamPlaytime == enabled) return;
+            SyncSteamPlaytime = enabled;
+            if (enabled)
+                foreach (string id in SteamPlaytimeOverrides.Where(entry => !entry.Value).Select(entry => entry.Key).ToArray())
+                    SteamPlaytimeOverrides.Remove(id);
         }
 
         private static DataContractJsonSerializer Serializer() { return new DataContractJsonSerializer(typeof(LibraryPreferences)); }
@@ -127,6 +150,8 @@ namespace GameShelf
                             new Dictionary<string, string>(), StringComparer.Ordinal);
                         prefs.DefaultInstances = new Dictionary<string, string>(prefs.DefaultInstances ??
                             new Dictionary<string, string>(), StringComparer.Ordinal);
+                        prefs.SteamPlaytimeOverrides = new Dictionary<string, bool>(prefs.SteamPlaytimeOverrides ??
+                            new Dictionary<string, bool>(), StringComparer.Ordinal);
                         prefs.RememberInstanceWithoutPrompt = (prefs.RememberInstanceWithoutPrompt ?? new List<string>())
                             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
                         prefs.RememberQuickLaunchInstanceWithoutPrompt = (prefs.RememberQuickLaunchInstanceWithoutPrompt ?? new List<string>())
@@ -203,6 +228,8 @@ namespace GameShelf
                 SelectedInstances.Remove(id);
             foreach (string id in DefaultInstances.Keys.Where(id => !remaining.Contains(id)).ToArray())
                 DefaultInstances.Remove(id);
+            foreach (string id in SteamPlaytimeOverrides.Keys.Where(id => !remaining.Contains(id)).ToArray())
+                SteamPlaytimeOverrides.Remove(id);
             RememberInstanceWithoutPrompt.RemoveAll(id => !remaining.Contains(id));
             RememberQuickLaunchInstanceWithoutPrompt.RemoveAll(id => !remaining.Contains(id));
         }
@@ -216,6 +243,7 @@ namespace GameShelf
             preview.QuickLaunchLook = QuickLaunchLook.Copy();
             preview.SelectedInstances = new Dictionary<string, string>(SelectedInstances, StringComparer.Ordinal);
             preview.DefaultInstances = new Dictionary<string, string>(DefaultInstances, StringComparer.Ordinal);
+            preview.SteamPlaytimeOverrides = new Dictionary<string, bool>(SteamPlaytimeOverrides, StringComparer.Ordinal);
             preview.RememberInstanceWithoutPrompt = new List<string>(RememberInstanceWithoutPrompt);
             preview.RememberQuickLaunchInstanceWithoutPrompt = new List<string>(RememberQuickLaunchInstanceWithoutPrompt);
             preview.Presets = Presets.Select(preset => preset.Copy()).ToList();

@@ -16,6 +16,7 @@ namespace GameShelf
         private bool IsWorkshop => preferences.CurrentLibraryLayout == LibraryLayout.Workshop;
         private bool IsPlayground => preferences.CurrentLibraryLayout == LibraryLayout.Playground;
         private bool ExperimentalLayout => preferences.CurrentLibraryLayout != LibraryLayout.Standard;
+        private bool ShowLibraryTitle => ExperimentalLayout || ActiveGroup != null;
 
         private void ChangeLibraryLayout(LibraryLayout layout)
         {

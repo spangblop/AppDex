@@ -34,6 +34,7 @@ namespace GameShelf
         public ImageSource Artwork => artwork ?? (preloadArtwork ? null : artwork = loadPicture?.Invoke() ?? DefaultArtwork);
         public ArtworkPlacement? ArtworkPlacement => Settings.ArtworkPlacement;
         internal bool HasArtwork => artwork != null;
+        internal bool NeedsSteamArtwork => SteamId != 0 && Settings.Picture == null && ReferenceEquals(artwork, fallbackArtwork.Value);
         public long Launches { get; private set; }
         public long PlayTicks { get; private set; }
         public string PlaytimeText => FormatPlaytime(PlayTicks);
@@ -159,18 +160,60 @@ namespace GameShelf
             return uri.AbsoluteUri;
         }
 
-        internal static Game SteamGame(GameSettings settings, string root)
+        internal static Game SteamGame(GameSettings settings, string root, string artworkCache = null)
         {
             uint id = settings.SteamAppId;
             return new Game(settings.Name, "STEAM", "steam://rungameid/" + settings.SteamAppId,
-                settings.Id, steamCover: () => SteamLibrary.Artwork(root, id));
+                settings.Id, steamCover: () => SteamLibrary.Artwork(root, id, artworkCache));
         }
 
         private ImageSource LoadDefaultArtwork()
         {
-            var picture = loadDefaultArtwork?.Invoke() ?? fallbackArtwork.Value;
+            var picture = loadDefaultArtwork?.Invoke();
+            if (picture == null && SteamId == 0 && !IsWebsite)
+            {
+                foreach (var profile in Settings.LaunchProfiles)
+                {
+                    try
+                    {
+                        var path = CurseForgeProfiles.InstanceArtwork(profile);
+                        if (File.Exists(path)) { picture = GameCatalog.ReadSizedPicture(path, 480); break; }
+                    }
+                    catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is NotSupportedException || error is FormatException || error is ArgumentException) { }
+                }
+                if (picture == null)
+                {
+                    var icon = ExecutableArtwork(Settings.Executable);
+                    if (icon != null) picture = CustomBackdrop(icon);
+                }
+            }
+            picture = picture ?? fallbackArtwork.Value;
             picture.Freeze();
             return picture;
+        }
+
+        private static ImageSource ExecutableArtwork(string path)
+        {
+            if (!File.Exists(path)) return null;
+            try
+            {
+                using (var icon = System.Drawing.Icon.ExtractAssociatedIcon(path))
+                {
+                    if (icon == null) return null;
+                    var image = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty,
+                        BitmapSizeOptions.FromEmptyOptions());
+                    image.Freeze();
+                    return image;
+                }
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is ArgumentException || error is Win32Exception || error is NotSupportedException) { return null; }
+        }
+
+        internal void ApplyMissingSteamArtwork(ImageSource image)
+        {
+            if (image == null || !NeedsSteamArtwork) return;
+            defaultArtwork = artwork = image;
+            Changed(nameof(Artwork));
         }
 
         internal void UseArtworkPreload() => preloadArtwork = true;
@@ -208,17 +251,21 @@ namespace GameShelf
             return new Game(settings.Name, "EPIC GAMES", settings.EpicUri, settings.Id);
         }
 
-        internal static DrawingImage CustomBackdrop()
+        internal static DrawingImage CustomBackdrop(ImageSource icon = null)
         {
             var group = new DrawingGroup();
             using (var dc = group.Open())
             {
                 dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(56, 89, 78), Color.FromRgb(25, 38, 48), 35),
                     null, new Rect(0, 0, 400, 225));
-                var ink = new SolidColorBrush(Color.FromArgb(46, 220, 245, 232));
-                dc.DrawRectangle(ink, null, new Rect(161, 42, 34, 34));
-                dc.DrawRectangle(ink, null, new Rect(201, 42, 34, 34));
-                dc.DrawRectangle(ink, null, new Rect(161, 82, 34, 34));
+                if (icon != null) dc.DrawImage(icon, new Rect(164, 38, 72, 72));
+                else
+                {
+                    var ink = new SolidColorBrush(Color.FromArgb(46, 220, 245, 232));
+                    dc.DrawRectangle(ink, null, new Rect(161, 42, 34, 34));
+                    dc.DrawRectangle(ink, null, new Rect(201, 42, 34, 34));
+                    dc.DrawRectangle(ink, null, new Rect(161, 82, 34, 34));
+                }
             }
             return new DrawingImage(group);
         }
@@ -230,6 +277,7 @@ namespace GameShelf
             loadPicture = picture;
             artworkRevision++;
             artwork = null;
+            defaultArtwork = null;
             Changed("Name");
             Changed(nameof(ActiveInstanceName));
             Changed("AccessibleName");

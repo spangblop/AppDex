@@ -38,7 +38,7 @@ namespace GameShelf
 
         private void ShowFreddyScare(string targetId)
         {
-            var image = new Image { Source = new BitmapImage(new Uri("pack://application:,,,/AppDex;component/Assets/EasterEgg2Scare.png")),
+            var image = new Image { Source = new BitmapImage(new Uri("pack://application:,,,/AppDex;component/Assets/EasterEgg2Scare.jpg")),
                 Stretch = Stretch.Fill };
             var monitor = Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).Bounds;
             var transform = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;

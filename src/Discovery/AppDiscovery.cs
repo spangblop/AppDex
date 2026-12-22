@@ -12,7 +12,7 @@ namespace GameShelf
 {
     internal sealed class ImportCandidate
     {
-        internal string Name, Executable, Uri, Arguments;
+        internal string Name, Executable, Uri, Arguments, InstallDirectory;
         internal uint SteamAppId;
         internal string Target { get { return SteamAppId == 0 ? Uri ?? Executable : "steam://rungameid/" + SteamAppId; } }
     }
@@ -116,6 +116,7 @@ namespace GameShelf
                     string id = string.IsNullOrWhiteSpace(app.CatalogNamespace) || string.IsNullOrWhiteSpace(app.CatalogItemId)
                         ? app.AppName : app.CatalogNamespace + ":" + app.CatalogItemId + ":" + app.AppName;
                     results.Add(new ImportCandidate { Name = app.DisplayName, Executable = executable, Arguments = app.LaunchCommand,
+                        InstallDirectory = directory,
                         Uri = "com.epicgames.launcher://apps/" + Uri.EscapeDataString(id) + "?action=launch&silent=true" });
                 }
                 catch (Exception error) when (IsEpicFileError(error)) { complete = false; }
@@ -150,7 +151,7 @@ namespace GameShelf
                     if (epicApp != null) { results.Add(epicApp); continue; }
                     var steamApp = steamApps.FirstOrDefault(app => executable.StartsWith(app.Directory.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
                     results.Add(new ImportCandidate { Name = steamApp == null ? name : steamApp.Name, Executable = executable,
-                        SteamAppId = steamApp == null ? 0 : steamApp.AppId });
+                        SteamAppId = steamApp == null ? 0 : steamApp.AppId, InstallDirectory = steamApp?.Directory });
                 }
                 catch (Exception e) when (e is InvalidOperationException || e is Win32Exception || e is NotSupportedException || e is IOException) { }
             }

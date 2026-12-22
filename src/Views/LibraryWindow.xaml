@@ -166,7 +166,7 @@
             <Grid x:Name="TileSurface" ClipToBounds="True">
               <Border x:Name="Frame" Background="Black" BorderBrush="{DynamicResource AppEdge}"
                   BorderThickness="{DynamicResource AppTileOutline}" CornerRadius="{DynamicResource AppTileCorner}">
-                <local:ArtworkBorder Artwork="pack://application:,,,/AppDex;component/Assets/EasterEgg2Face.png"
+                <local:ArtworkBorder Artwork="pack://application:,,,/AppDex;component/Assets/EasterEgg2Face.jpg"
                     Fit="UniformToFill" ArtworkOpacity="1" CornerRadius="{DynamicResource AppTileCorner}"/>
               </Border>
             </Grid>
@@ -904,7 +904,7 @@
             <TextBlock x:Name="CountText" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource AppMuted}" Margin="9,0,0,0"/>
             <WrapPanel x:Name="LayoutHeadingActions" DockPanel.Dock="Right" VerticalAlignment="Center"/>
             <TextBlock x:Name="ViewTitle" Text="Library" FontSize="{DynamicResource AppHeadingSize}" FontWeight="Bold" FontFamily="{DynamicResource AppDisplayFont}"
-                TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Visibility="Collapsed"/>
           </DockPanel>
           <WrapPanel x:Name="LibraryToolbar" Grid.Row="1" Margin="0,0,0,8">
             <Border x:Name="SearchField" Background="{DynamicResource AppPanel}" BorderBrush="{DynamicResource AppEdge}" BorderThickness="1"
@@ -1139,7 +1139,7 @@
         CornerRadius="{DynamicResource AppControlCorner}" Background="{DynamicResource AppPanel}"
         BorderBrush="{DynamicResource AppDanger}" BorderThickness="1">
       <DockPanel>
-        <Image x:Name="LaunchNoticeErrorArtwork" DockPanel.Dock="Left" Source="pack://application:,,,/AppDex;component/Assets/ModProviders/Thunderstore-setup-error.png"
+        <Image x:Name="LaunchNoticeErrorArtwork" DockPanel.Dock="Left" Source="pack://application:,,,/AppDex;component/Assets/ModProviders/Thunderstore-setup-error.jpg"
             Width="40" Height="40" Stretch="Uniform" Margin="0,0,9,0" VerticalAlignment="Center"/>
         <Border x:Name="LaunchNoticeSuccess" DockPanel.Dock="Left" Width="32" Height="32" CornerRadius="16" Margin="0,0,9,0"
             Background="{DynamicResource AppAccent}" VerticalAlignment="Center" Visibility="Collapsed">

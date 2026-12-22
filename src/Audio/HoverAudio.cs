@@ -8,20 +8,44 @@ namespace GameShelf
     internal sealed class HoverAudio : IDisposable
     {
         private const int InQueue = 0x10;
+        private const int BeginLoop = 0x04, EndLoop = 0x08;
         private const uint DefaultDevice = uint.MaxValue;
         private static readonly int HeaderSize = Marshal.SizeOf<WaveHeader>();
         private static readonly int FlagsOffset = Marshal.OffsetOf<WaveHeader>(nameof(WaveHeader.Flags)).ToInt32();
+        private static readonly int LoopsOffset = Marshal.OffsetOf<WaveHeader>(nameof(WaveHeader.Loops)).ToInt32();
 
         // A short queue absorbs quick crossings without playing a trail of ticks after the pointer stops.
-        private readonly IntPtr[] headers = new IntPtr[4];
+        private readonly IntPtr[] headers;
+        private readonly string startName, loopName;
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private long nextOpenAttempt;
         private IntPtr output;
-        private IntPtr samples;
+        private IntPtr samples, loopSamples;
+
+        internal HoverAudio(string startName = "hover.wav", string loopName = null)
+        {
+            this.startName = startName;
+            this.loopName = loopName;
+            headers = new IntPtr[loopName == null ? 4 : 2];
+        }
+
+        internal void Prepare() { if (output == IntPtr.Zero) Open(); }
 
         internal bool Play()
         {
             if (output == IntPtr.Zero && !Open()) return false;
+            if (loopName != null)
+            {
+                // Queue the attack once and loop the sustained buffer on the audio device itself.
+                int flags = Marshal.ReadInt32(headers[1], FlagsOffset);
+                if ((flags & InQueue) != 0) return true;
+                Marshal.WriteInt32(headers[1], FlagsOffset, flags | BeginLoop | EndLoop);
+                Marshal.WriteInt32(headers[1], LoopsOffset, int.MaxValue);
+                if (waveOutWrite(output, headers[0], HeaderSize) == 0 && waveOutWrite(output, headers[1], HeaderSize) == 0)
+                    return true;
+                Dispose();
+                return false;
+            }
             foreach (IntPtr header in headers)
             {
                 if (header == IntPtr.Zero || (Marshal.ReadInt32(header, FlagsOffset) & InQueue) != 0) continue;
@@ -37,29 +61,46 @@ namespace GameShelf
             if (clock.ElapsedMilliseconds < nextOpenAttempt) return false;
             nextOpenAttempt = clock.ElapsedMilliseconds + 1000;
 
-            byte[] clip;
-            WaveFormat format;
-            using (var stream = typeof(HoverAudio).Assembly.GetManifestResourceStream("AppDex.Sounds.hover.wav"))
+            byte[] clip = ReadResource(startName, out WaveFormat format);
+            if (clip == null) return false;
+            byte[] loopClip = null;
+            if (loopName != null)
             {
-                if (stream == null || stream.Length < 44) return false;
-                using (var reader = new BinaryReader(stream))
-                    clip = ReadClip(reader, out format);
+                loopClip = ReadResource(loopName, out WaveFormat loopFormat);
+                if (loopClip == null || !format.Equals(loopFormat)) return false;
             }
-            if (clip == null || waveOutOpen(out IntPtr device, DefaultDevice, ref format, IntPtr.Zero, IntPtr.Zero, 0) != 0)
+            if (waveOutOpen(out IntPtr device, DefaultDevice, ref format, IntPtr.Zero, IntPtr.Zero, 0) != 0)
                 return false;
 
             output = device;
             samples = Marshal.AllocHGlobal(clip.Length);
             Marshal.Copy(clip, 0, samples, clip.Length);
+            if (loopClip != null)
+            {
+                loopSamples = Marshal.AllocHGlobal(loopClip.Length);
+                Marshal.Copy(loopClip, 0, loopSamples, loopClip.Length);
+            }
             for (int i = 0; i < headers.Length; i++)
             {
                 headers[i] = Marshal.AllocHGlobal(HeaderSize);
-                Marshal.StructureToPtr(new WaveHeader { Data = samples, Length = clip.Length }, headers[i], false);
+                bool loop = loopClip != null && i == 1;
+                Marshal.StructureToPtr(new WaveHeader { Data = loop ? loopSamples : samples,
+                    Length = loop ? loopClip.Length : clip.Length }, headers[i], false);
                 if (waveOutPrepareHeader(output, headers[i], HeaderSize) == 0) continue;
                 Dispose();
                 return false;
             }
             return true;
+        }
+
+        private static byte[] ReadResource(string name, out WaveFormat format)
+        {
+            format = default;
+            using (var stream = typeof(HoverAudio).Assembly.GetManifestResourceStream("AppDex.Sounds." + name))
+            {
+                if (stream == null || stream.Length < 44) return null;
+                using (var reader = new BinaryReader(stream)) return ReadClip(reader, out format);
+            }
         }
 
         private static byte[] ReadClip(BinaryReader reader, out WaveFormat format)
@@ -106,6 +147,8 @@ namespace GameShelf
             Array.Clear(headers, 0, headers.Length);
             Marshal.FreeHGlobal(samples);
             samples = IntPtr.Zero;
+            if (loopSamples != IntPtr.Zero) Marshal.FreeHGlobal(loopSamples);
+            loopSamples = IntPtr.Zero;
         }
 
         [StructLayout(LayoutKind.Sequential, Pack = 2)]

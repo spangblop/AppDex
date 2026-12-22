@@ -93,7 +93,7 @@ namespace GameShelf
         {
             PinnedModdedHost.Content = HeaderModdedHost.Content = null;
             PinnedModdedHost.Visibility = HeaderModdedHost.Visibility = Visibility.Collapsed;
-            LibraryTitleRow.Margin = new Thickness(0, 0, 0, 10);
+            LibraryTitleRow.Margin = new Thickness(0, 0, 0, ShowLibraryTitle ? 10 : 5);
             moddedInstanceTile = null;
             moddedInstanceFan = null;
             moddedInstanceAddButton = null;
@@ -122,16 +122,16 @@ namespace GameShelf
                     (ImportButton.Visibility == Visibility.Visible ? Math.Max(118, ImportButton.DesiredSize.Width) : 0) +
                     Math.Max(94, AddGameButton.DesiredSize.Width) + 28;
                 bool spanHeading = workspace >= filterWidth + 276;
-                bool narrow = workspace < 490;
-                Panel destination = spanHeading ? (Panel)LibraryArea : narrow ? (Panel)LibraryToolbar : LibraryTitleRow;
-                MoveLayoutElement(HeaderModdedHost, destination, !spanHeading && !narrow ? 1 : -1);
+                bool inline = workspace < 490 || !ShowLibraryTitle && !spanHeading;
+                Panel destination = spanHeading ? (Panel)LibraryArea : inline ? (Panel)LibraryToolbar : LibraryTitleRow;
+                MoveLayoutElement(HeaderModdedHost, destination, !spanHeading && !inline ? 1 : -1);
                 LibraryTitleRow.Margin = new Thickness(0, 0, 0, 5);
                 LibraryToolbar.Margin = new Thickness(0, 0, 0, 4);
-                HeaderModdedHost.Margin = narrow ? new Thickness(0, 0, 7, 4) : new Thickness(8, 0, 0, 0);
+                HeaderModdedHost.Margin = inline ? new Thickness(0, 0, 7, 4) : new Thickness(8, 0, 0, 0);
                 double headerWidth = Math.Min(spanHeading ? 268 : 228, workspace);
                 HeaderModdedHost.MaxWidth = headerWidth;
                 moddedInstanceFan.Width = Math.Min(132, Math.Max(76, headerWidth * .51));
-                moddedInstanceFan.Height = spanHeading ? 68 : narrow ? 48 : 52;
+                moddedInstanceFan.Height = spanHeading ? 68 : inline ? 48 : 52;
                 moddedInstanceFan.MaxHeight = moddedInstanceFan.Height;
                 moddedInstanceAddButton.Width = Math.Min(128, Math.Max(82, headerWidth - moddedInstanceFan.Width - 8));
                 moddedInstanceAddButton.VerticalAlignment = VerticalAlignment.Center;
@@ -139,7 +139,7 @@ namespace GameShelf
             }
             else
             {
-                LibraryTitleRow.Margin = new Thickness(0, 0, 0, 10);
+                LibraryTitleRow.Margin = new Thickness(0, 0, 0, ShowLibraryTitle ? 10 : 5);
                 moddedInstanceFan.Width = moddedInstanceFan.Height = double.NaN;
                 moddedInstanceFan.MaxHeight = Math.Max(72, Math.Min(148, Body.ActualHeight > 0 ? Body.ActualHeight * .31 : 148));
                 moddedInstanceAddButton.Width = double.NaN;

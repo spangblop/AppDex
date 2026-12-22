@@ -34,6 +34,9 @@ namespace GameShelf
         private DispatcherOperation pendingLibraryPreload;
         private readonly Queue<Game> artworkQueue = new Queue<Game>();
         private readonly HashSet<Game> queuedArtwork = new HashSet<Game>();
+        private readonly Queue<Game> missingSteamArtwork = new Queue<Game>();
+        private readonly HashSet<uint> requestedSteamArtwork = new HashSet<uint>();
+        private bool findingSteamArtwork;
         private double hiddenLibraryOffset, hiddenPinnedOffset;
         private string activeGroupId;
         private string libraryQuery = "";
@@ -61,9 +64,9 @@ namespace GameShelf
             foreach (var game in all.Values)
                 game.SetPreferredInstance(PreferredInstance(game)?.InstanceId);
             libraryNeedsRender = true;
+            if (keepLibraryWarm || libraryVisible) QueueArtwork(all);
             if (keepLibraryWarm)
             {
-                QueueArtwork(all);
                 if (!libraryVisible && pendingLibraryPreload == null)
                 {
                     pendingLibraryPreload = Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
@@ -93,7 +96,6 @@ namespace GameShelf
         private void QueueArtwork(Dictionary<string, Game> all)
         {
             var pending = new HashSet<Game>(all.Values.Where(game => !game.HasArtwork && !queuedArtwork.Contains(game)));
-            if (pending.Count == 0) return;
             var launchLook = preferences.QuickLaunchLook;
             var quickGames = launchLook.VisibleGames(all.Values).Where(pending.Contains);
             quickGames = launchLook.UsesManualOrder ? launchLook.OrderTiles(quickGames) :
@@ -113,14 +115,15 @@ namespace GameShelf
 
         private async void WarmArtwork()
         {
-            while (!libraryClosed && artworkQueue.Count > 0)
+            while (!libraryClosed && (keepLibraryWarm || libraryVisible) && artworkQueue.Count > 0)
             {
                 var game = artworkQueue.Dequeue();
                 if (!Games.Contains(game)) { queuedArtwork.Remove(game); continue; }
                 await game.LoadArtworkInBackground();
                 queuedArtwork.Remove(game);
                 if (libraryClosed) break;
-                if (!game.HasArtwork && queuedArtwork.Add(game)) artworkQueue.Enqueue(game);
+                if (!game.HasArtwork && (keepLibraryWarm || libraryVisible) && queuedArtwork.Add(game)) artworkQueue.Enqueue(game);
+                QueueMissingSteamArtwork(game);
                 if (CanShowAutomaticArtwork && ReferenceEquals(artworkHoverTile?.DataContext, game))
                 {
                     var look = preferences.Appearance;
@@ -132,6 +135,34 @@ namespace GameShelf
             warmingArtwork = false;
         }
 
+        private void QueueMissingSteamArtwork(Game game)
+        {
+            if (!libraryVisible || libraryClosed || AppBuild.IsPreview) return;
+            if (game.NeedsSteamArtwork && requestedSteamArtwork.Add(game.SteamId)) missingSteamArtwork.Enqueue(game);
+            if (!findingSteamArtwork && missingSteamArtwork.Count > 0)
+            {
+                findingSteamArtwork = true;
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(FindMissingSteamArtwork));
+            }
+        }
+
+        private async void FindMissingSteamArtwork()
+        {
+            while (!libraryClosed && libraryVisible && missingSteamArtwork.Count > 0)
+            {
+                var game = missingSteamArtwork.Dequeue();
+                if (!Games.Contains(game) || !game.NeedsSteamArtwork) continue;
+                var image = await SteamLibrary.FindMissingArtwork(game.SteamId, catalog.ArtworkCacheDirectory);
+                if (libraryClosed) break;
+                if (Games.Contains(game)) game.ApplyMissingSteamArtwork(image);
+                if (CanShowAutomaticArtwork && ReferenceEquals(artworkHoverTile?.DataContext, game))
+                    HoverBackdrop.ShowArtwork(game.Artwork, preferences.Appearance.Motion, preferences.Appearance.ArtworkOpacity);
+                else if (ReferenceEquals(idleArtworkGame, game) && !idleArtworkTimer.IsEnabled && CanShowIdleArtwork)
+                    ShowIdleArtwork(null, EventArgs.Empty);
+            }
+            findingSteamArtwork = false;
+        }
+
         private void RenderLibraryContents(Dictionary<string, Game> all)
         {
             libraryNeedsRender = false;
@@ -139,6 +170,7 @@ namespace GameShelf
             RenderPins(all);
             RenderArrangement(all);
             UpdateTotalPlaytime();
+            foreach (var game in all.Values) QueueMissingSteamArtwork(game);
         }
 
         private void SetLibraryVisible(bool shown)
@@ -158,6 +190,7 @@ namespace GameShelf
                 else HoverBackdrop.ShowArtwork(customCornerArtwork, 0, 1);
                 if (libraryNeedsRender) RenderLibrary();
                 else RefreshIdleArtwork();
+                foreach (var game in Games) QueueMissingSteamArtwork(game);
                 if (IsCinematic) { LibraryScroll.ScrollToHorizontalOffset(hiddenLibraryOffset); PinnedScroll.ScrollToHorizontalOffset(hiddenPinnedOffset); }
                 else { LibraryScroll.ScrollToVerticalOffset(hiddenLibraryOffset); PinnedScroll.ScrollToVerticalOffset(hiddenPinnedOffset); }
                 QueueWhatsNew();
@@ -180,6 +213,8 @@ namespace GameShelf
             ClearTiles();
             ClearModdedInstanceTile();
             Pinned.Children.Clear();
+            artworkQueue.Clear();
+            queuedArtwork.Clear();
             foreach (Game game in Games) game.ReleaseArtwork();
             AppAppearance.SetWallpaper(preferences.Appearance, false);
             trayArtworkCleanup.Start();
@@ -257,6 +292,7 @@ namespace GameShelf
             int count = group == null ? all.Count + (hasEasterEgg ? 1 : 0) : group.Apps.Count;
             CountText.Text = shown == count ? AppCount(count) : shown + " of " + AppCount(count);
             ViewTitle.Text = group == null ? (IsEditorial ? "Your library" : "Library") : group.Name;
+            ViewTitle.Visibility = ShowLibraryTitle ? Visibility.Visible : Visibility.Collapsed;
             LibraryTitleRow.Visibility = (IsCinematic || IsWorkshop) && group == null ? Visibility.Collapsed : Visibility.Visible;
             WorkshopHeader.Visibility = IsWorkshop && shown > 0 ? Visibility.Visible : Visibility.Collapsed;
             BackToLibrary.Visibility = group == null ? Visibility.Collapsed : Visibility.Visible;

@@ -108,6 +108,7 @@ namespace GameShelf
         private void ClosePanel()
         {
             if (!panelOpen) return;
+            SaveFeedbackDraft();
             ClearModdedProviderSelection();
             HighlightAppearance(AppearanceTarget.None);
             var settings = DrawerContent.Content as SettingsPane;

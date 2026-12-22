@@ -132,8 +132,9 @@ namespace GameShelf
             }
             else
             {
-                MoveLayoutElement(LibraryToolbar, LibraryArea);
-                LibraryToolbar.Margin = new Thickness(0, 0, 0, 8);
+                MoveLayoutElement(LibraryToolbar, ShowLibraryTitle ? (Panel)LibraryArea : LibraryTitleRow);
+                LibraryToolbar.Margin = ShowLibraryTitle ? new Thickness(0, 0, 0, 8) : new Thickness(0);
+                LibraryTitleRow.Margin = new Thickness(0, 0, 0, ShowLibraryTitle ? 10 : 5);
             }
             LayoutHeadingActions.Visibility = LayoutHeadingActions.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             LayoutSettingsNav.Visibility = IsCinematic ? Visibility.Collapsed : Visibility.Visible;

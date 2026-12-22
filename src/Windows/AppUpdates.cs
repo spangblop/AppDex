@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.IO.MemoryMappedFiles;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -75,13 +76,18 @@ namespace GameShelf
 
         internal sealed class Poller
         {
-            private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(15);
+            private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(3);
+            private static readonly TimeSpan SignalFollowUpInterval = TimeSpan.FromSeconds(10);
+            private const int SignalFollowUpChecks = 5;
             private readonly HttpClient client;
+            private readonly MemoryMappedViewAccessor tray;
             private EntityTagHeaderValue signalTag;
             private DateTimeOffset signalRetryAt, metadataRetryAt, metadataRefreshAt;
+            private int remainingFollowUpChecks;
             private AppUpdate available;
 
-            internal Poller(HttpClient client = null) { this.client = client ?? ReleaseFeedClient; }
+            internal Poller(HttpClient client = null, MemoryMappedViewAccessor tray = null)
+            { this.client = client ?? ReleaseFeedClient; this.tray = tray; }
 
             internal async Task<AppUpdate> Check(CancellationToken token)
             {
@@ -91,15 +97,20 @@ namespace GameShelf
                     {
                         using (var request = new HttpRequestMessage(HttpMethod.Get, "https://github.com/" + Repository + "/releases.atom"))
                         {
+                            request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
                             if (signalTag != null) request.Headers.IfNoneMatch.Add(signalTag);
-                            PollingDiagnostics.Record(PollSource.ReleaseSignal);
+                            PollingDiagnostics.Record(tray == null ? PollSource.ReleaseSignal : PollSource.TrayReleaseSignal, tray);
                             using (var response = await client.SendAsync(request, token).ConfigureAwait(false))
                             {
                                 if (response.StatusCode != HttpStatusCode.NotModified)
                                 {
                                     EnsureFeedSuccess(response);
                                     var tag = response.Headers.ETag;
-                                    if (tag != null && !tag.Equals(signalTag)) metadataRefreshAt = DateTimeOffset.MinValue;
+                                    if (tag != null && !tag.Equals(signalTag))
+                                    {
+                                        metadataRefreshAt = DateTimeOffset.MinValue;
+                                        if (signalTag != null) remainingFollowUpChecks = SignalFollowUpChecks;
+                                    }
                                     signalTag = tag;
                                 }
                             }
@@ -116,12 +127,22 @@ namespace GameShelf
                 if (now < metadataRefreshAt || now < metadataRetryAt) return available;
                 try
                 {
+                    Version previousVersion = available?.Version;
                     using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
                     {
                         timeout.CancelAfter(TimeSpan.FromSeconds(25));
-                        available = await CheckReleasePages(client, BuildVersion, timeout.Token).ConfigureAwait(false);
+                        available = await CheckReleasePages(client, BuildVersion, timeout.Token, tray: tray).ConfigureAwait(false);
                     }
-                    metadataRefreshAt = DateTimeOffset.UtcNow + RefreshInterval;
+                    // The release signal can change before GitHub's cached API response does.
+                    // Check again on the next poll for up to five polls unless a newer update is found.
+                    if (available != null && (previousVersion == null || available.Version > previousVersion))
+                        remainingFollowUpChecks = 0;
+                    if (remainingFollowUpChecks > 0)
+                    {
+                        remainingFollowUpChecks--;
+                        metadataRefreshAt = DateTimeOffset.UtcNow + SignalFollowUpInterval;
+                    }
+                    else metadataRefreshAt = DateTimeOffset.UtcNow + RefreshInterval;
                 }
                 catch (Exception error) when (IsFeedFailure(error))
                 {
@@ -188,15 +209,16 @@ namespace GameShelf
             return releases.OrderByDescending(release => release.Version).ThenBy(release => release.Tag, StringComparer.Ordinal).ToArray();
         }
 
-        private static async Task<AppUpdate> CheckReleasePages(HttpClient client, Version current, CancellationToken token, UpdateCheckReport report = null)
+        private static async Task<AppUpdate> CheckReleasePages(HttpClient client, Version current, CancellationToken token,
+            UpdateCheckReport report = null, MemoryMappedViewAccessor tray = null)
         {
             AppUpdate latest = null;
-            await ReadReleasePages(client, stream => latest = Latest(stream, latest?.Version ?? current, report) ?? latest, token)
+            await ReadReleasePages(client, stream => latest = Latest(stream, latest?.Version ?? current, report) ?? latest, token, tray)
                 .ConfigureAwait(false);
             return latest;
         }
 
-        private static async Task ReadReleasePages(HttpClient client, Action<Stream> read, CancellationToken token)
+        private static async Task ReadReleasePages(HttpClient client, Action<Stream> read, CancellationToken token, MemoryMappedViewAccessor tray = null)
         {
             const string feedUrl = "https://api.github.com/repos/" + Repository + "/releases?per_page=30&page=";
             for (int page = 1; ; page++)
@@ -204,7 +226,7 @@ namespace GameShelf
                 using (var request = new HttpRequestMessage(HttpMethod.Get, feedUrl + page.ToString(CultureInfo.InvariantCulture)))
                 {
                     request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
-                    PollingDiagnostics.Record(PollSource.ReleaseMetadata);
+                    PollingDiagnostics.Record(tray == null ? PollSource.ReleaseMetadata : PollSource.TrayReleaseMetadata, tray);
                     using (var response = await client.SendAsync(request, token).ConfigureAwait(false))
                     {
                         EnsureFeedSuccess(response);
