@@ -2,7 +2,7 @@
   <img src="Assets/AppDexMark.png" alt="AppDex logo" width="76">
 </p>
 <h1 align="center">AppDex</h1>
-<p align="center"><strong>One place for everything you play — a free universal game launcher for Windows.</strong></p>
+<p align="center"><strong>free universal game launcher for Windows.</strong></p>
 <p align="center">
   <a href="../../releases/latest"><strong>Download for Windows</strong></a> ·
   <a href="https://spangblop.github.io/AppDex/">Website</a> ·
