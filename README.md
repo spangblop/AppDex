@@ -10,15 +10,15 @@
   <a href="#make-it-yours">Fully customizable</a>
 </p>
 
-AppDex is a little Windows game launcher I made so you can keep everything you play in one place. You can sync installed Steam and Epic Games titles, import modded instances from Thunderstore, Modrinth and CurseForge, or add your own games, apps and websites. It tracks playtime across your library, and Quick Launch lets you open a game with a keyboard shortcut wherever you are on your desktop. Any feedback is appreciated.
+A Windows game launcher I made so you can keep everything you play in one place. You can sync installed Steam and Epic Games titles, import modded instances from Thunderstore, Modrinth and CurseForge, or add your own games, apps and websites. It tracks playtime across your library, and Quick Launch lets you open a game with a keyboard shortcut wherever you are on your desktop. Any feedback is appreciated.
 
 ![AppDex 1.2.0 library with game artwork, pinned games and modded instances](docs/screenshots/library.png)
 
 ## Modded games
 
-**New in 1.2.0 — Thunderstore, Modrinth and CurseForge support.**
+**Thunderstore, Modrinth and CurseForge support.**
 
-Find your installed modded profiles straight from your library. Add the ones you want, or import all ready-to-launch profiles at once. You'll Never even need to open Thunderstore or Modrinth to launch a modded instance with them. (Curseforge will unfortunately need to be opened)
+Find your installed modded profiles straight from your library. Add the ones you want, or import all ready-to-launch profiles at once. You'll Never need to open Thunderstore or Modrinth to launch a modded instance with them. (Curseforge will unfortunately need to be opened)
 
 ![The new modded instance importer with Thunderstore, Modrinth and CurseForge](docs/screenshots/modded-intro.png)
 
@@ -38,7 +38,7 @@ You can also set custom launch hotkeys for individual games.
 
 ![Quick Launch over the Windows desktop](docs/screenshots/quick-launch-desktop.png)
 
-## Fully customizable
+## Customizable
 
 - Drag games into pins, reorder tiles and group related games.
 - Choose your own colors, fonts, tile sizes, corners and animations.
