@@ -48,7 +48,7 @@ namespace GameShelf
             Summary.Text = source == "Epic" ? "Checking Epic Games Launcher’s installed apps…" : "Looking for open apps…";
             try
             {
-                var found = await Task.Run(() => source == "Epic" ? AppDiscovery.Epic(AppDiscovery.EpicFolder) : AppDiscovery.Running());
+                var found = await Task.Run(() => source == "Epic" ? AppDiscovery.ScanInstalledEpic().Apps : AppDiscovery.Running());
                 if (!IsLoaded) return;
                 var titles = catalog.NewApps(found).Select(item => new SteamTitle { Name = item.Name, Candidate = item }).ToArray();
                 Present(titles, found.Select(item => item.Target).Distinct(StringComparer.OrdinalIgnoreCase).Count());

@@ -124,7 +124,7 @@ namespace GameShelf
             keepQuickLaunchWarm = reducedMemoryRequest == null && !AppBuild.IsPreview;
             using (var icon = Icon.ExtractAssociatedIcon(typeof(DesktopHost).Assembly.Location))
             using (var menu = new Forms.ContextMenuStrip())
-            using (var tray = new Forms.NotifyIcon { Icon = icon, Text = AppBuild.Name + " · Tracking app activity", ContextMenuStrip = menu })
+            using (var tray = new Forms.NotifyIcon { Icon = icon, Text = AppBuild.Name + " · Playtime tracking", ContextMenuStrip = menu })
             using (var hotkeys = new LaunchHotkeys(ShowQuickLaunch, LaunchFromShortcut,
                 window.QuickLaunchModifiers, window.QuickLaunchKey))
             using (var controller = new ControllerInput(ActiveControllerWindow, HandleController))

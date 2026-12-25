@@ -675,7 +675,13 @@ namespace GameShelf
             keep.Focus();
         }
 
-        internal static string RemovalQuestion(Game app) { return "Remove " + app.Name + " from the AppDex library?"; }
+        internal static string RemovalQuestion(Game app)
+        {
+            string question = "Remove " + app.Name + " from the AppDex library?";
+            if (app.SteamId != 0 || app.Settings.EpicUri != null)
+                question += " Turn this store's library sync off and back on to automatically add it again.";
+            return question;
+        }
 
         private void AfterRemoval(Game app)
         {

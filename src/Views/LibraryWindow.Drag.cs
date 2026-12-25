@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -10,6 +12,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace GameShelf
 {
@@ -51,6 +54,187 @@ namespace GameShelf
         private Button pressedTile;
         private Point pressPoint;
         private TileDrag tileDrag;
+        private bool shortcutDropBusy;
+        private readonly DispatcherTimer shortcutDragWatch = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(100)
+        };
+        private IntPtr desktopDragImage;
+        private bool desktopShortcutDrag, shortcutOverWindow;
+        private int desktopDragRevision, shortcutOverRevision;
+
+        private bool CanDropShortcuts => !panelOpen && !massEditMode && !backupBusy &&
+            !bulkModImportBusy && !shortcutDropBusy && tileDrag == null && catalog.LoadError == null &&
+            QuitLayer.Visibility != Visibility.Visible;
+
+        private void InitializeShortcutDragHint()
+        {
+            shortcutDragWatch.Tick += delegate { WatchDesktopShortcutDrag(); };
+            IsVisibleChanged += delegate { UpdateShortcutDragWatch(); };
+            StateChanged += delegate { UpdateShortcutDragWatch(); };
+            Activated += delegate { UpdateShortcutDragWatch(); };
+            Deactivated += delegate { UpdateShortcutDragWatch(); };
+            Closed += delegate { shortcutDragWatch.Stop(); desktopDragRevision++; };
+            UpdateShortcutDragWatch();
+        }
+
+        private void UpdateShortcutDragWatch()
+        {
+            if (IsVisible && WindowState != WindowState.Minimized && !IsActive)
+            {
+                shortcutDragWatch.Start();
+                return;
+            }
+            shortcutDragWatch.Stop();
+            desktopDragImage = IntPtr.Zero;
+            desktopShortcutDrag = false;
+            desktopDragRevision++;
+            if (!IsVisible || WindowState == WindowState.Minimized)
+            {
+                shortcutOverWindow = false;
+                shortcutOverRevision++;
+            }
+            RefreshShortcutDropOverlay();
+        }
+
+        private async void WatchDesktopShortcutDrag()
+        {
+            if (!CanDropShortcuts)
+            {
+                desktopDragImage = IntPtr.Zero;
+                desktopShortcutDrag = false;
+                desktopDragRevision++;
+                RefreshShortcutDropOverlay();
+                return;
+            }
+            // No shell selection query until Explorer actually shows a desktop drag.
+            bool desktop = DesktopShortcutDrag.IsDesktopForeground();
+            IntPtr image = desktop || desktopDragImage != IntPtr.Zero ?
+                DesktopShortcutDrag.VisibleImage() : IntPtr.Zero;
+            if (image == desktopDragImage) return;
+            desktopDragImage = image;
+            desktopShortcutDrag = false;
+            int revision = ++desktopDragRevision;
+            RefreshShortcutDropOverlay();
+            if (image == IntPtr.Zero || !desktop) return;
+            bool supported;
+            try { supported = await Task.Run(DesktopShortcutDrag.HasSupportedSelection); }
+            catch (Exception) { return; }
+            if (libraryClosed || revision != desktopDragRevision || !shortcutDragWatch.IsEnabled ||
+                desktopDragImage != image || DesktopShortcutDrag.VisibleImage() != image) return;
+            desktopShortcutDrag = supported;
+            RefreshShortcutDropOverlay();
+        }
+
+        private void RefreshShortcutDropOverlay()
+        {
+            ShortcutDropOverlay.Visibility = IsVisible && WindowState != WindowState.Minimized &&
+                CanDropShortcuts && (desktopShortcutDrag || shortcutOverWindow) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void PreviewShortcutDrag(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            var paths = e.Data.GetData(DataFormats.FileDrop) as string[];
+            shortcutOverRevision++;
+            shortcutOverWindow = CanDropShortcuts && paths != null && paths.Any(DesktopShortcut.Supports);
+            RefreshShortcutDropOverlay();
+            e.Effects = shortcutOverWindow ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        }
+
+        private void LeaveShortcutDrag(object sender, DragEventArgs e)
+        {
+            if (!shortcutOverWindow) return;
+            int revision = ++shortcutOverRevision;
+            // WPF also leaves individual child controls while crossing the window.
+            // Let any following drag-enter event arrive before clearing the hint.
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                if (revision != shortcutOverRevision) return;
+                shortcutOverWindow = false;
+                RefreshShortcutDropOverlay();
+            }));
+        }
+
+        private async void DropShortcuts(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            e.Handled = true;
+            shortcutOverWindow = desktopShortcutDrag = false;
+            shortcutOverRevision++;
+            desktopDragRevision++;
+            RefreshShortcutDropOverlay();
+            if (!CanDropShortcuts || !(e.Data.GetData(DataFormats.FileDrop) is string[] paths)) return;
+            shortcutDropBusy = true;
+            e.Effects = DragDropEffects.Copy;
+            var errors = new List<string>();
+            int added = 0;
+            try
+            {
+                var shortcuts = new List<DesktopShortcut>();
+                foreach (string path in paths)
+                {
+                    try { shortcuts.Add(DesktopShortcut.Read(path)); }
+                    catch (Exception error) { errors.Add(Path.GetFileName(path) + ": " + error.Message); }
+                }
+
+                // Store scans may touch several disks. Let them finish off the UI thread.
+                var steam = shortcuts.Any(shortcut => shortcut.IsSteam)
+                    ? await Task.Run(SteamLocation.ScanInstalled) : default;
+                var epic = shortcuts.Any(shortcut => shortcut.IsEpic)
+                    ? await Task.Run(AppDiscovery.ScanInstalledEpic) : default;
+                if (libraryClosed) return;
+                foreach (var shortcut in shortcuts)
+                {
+                    try
+                    {
+                        if (shortcut.App != null)
+                            added += catalog.ImportApps(new[] { shortcut.App }).Count;
+                        else if (shortcut.IsSteam)
+                        {
+                            uint id = shortcut.SteamId();
+                            var title = steam.Scan?.Titles.FirstOrDefault(item => item.AppId == id);
+                            if (title == null) throw new InvalidOperationException("The Steam game isn't installed.");
+                            added += catalog.ImportSteam(new[] { title }, steam.Client).Count;
+                        }
+                        else if (shortcut.IsEpic)
+                        {
+                            var app = shortcut.FindEpic(epic.Apps ?? new List<ImportCandidate>());
+                            if (app == null) throw new InvalidOperationException("The Epic game isn't installed or couldn't be identified.");
+                            added += catalog.ImportApps(new[] { app }).Count;
+                        }
+                        else
+                        {
+                            string url = Game.WebsiteUrl(shortcut.Url);
+                            if (!Games.Any(game => game.IsWebsite && string.Equals(game.Settings.WebUrl, url, StringComparison.Ordinal)))
+                            {
+                                catalog.Save(new GameSettings { Name = shortcut.Name, WebUrl = url }, null);
+                                added++;
+                            }
+                        }
+                    }
+                    catch (Exception error) { errors.Add(shortcut.Name + ": " + error.Message); }
+                }
+                if (added > 0)
+                {
+                    if (activeGroupId != null) RestoreLibraryScope();
+                    SearchBox.Clear();
+                    SourcePicker.SelectedIndex = 0;
+                    CommitPreferences();
+                    GameShortcutsChanged?.Invoke();
+                    Announce("Added " + AppCount(added) + " from shortcuts." +
+                        (errors.Count > 0 ? " " + errors.Count + " couldn't be added." : ""));
+                }
+                else if (errors.Count > 0) AnnounceError(errors[0]);
+                else Announce("Those apps are already in your library.");
+            }
+            catch (Exception error)
+            {
+                if (!libraryClosed) AnnounceError("Couldn't import shortcuts. " + error.Message);
+            }
+            finally { shortcutDropBusy = false; }
+        }
 
         private void RegisterDragTarget(Button tile, string id)
         {

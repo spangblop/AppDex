@@ -66,7 +66,7 @@ namespace GameShelf
             else
             {
                 if (game.HasVanillaLaunch && !IsManagedLauncher(game, game.Settings.Executable) && !string.IsNullOrWhiteSpace(game.Settings.Executable))
-                    yield return game.Settings.Executable;
+                    yield return AppDiscovery.EpicTrackingExecutable(game.Settings.EpicUri, game.Settings.Executable);
                 foreach (var profile in game.Settings.LaunchProfiles)
                     if (!IsManagedLauncher(game, profile.Executable) && !string.IsNullOrWhiteSpace(profile.Executable)) yield return profile.Executable;
             }

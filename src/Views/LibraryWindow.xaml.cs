@@ -185,6 +185,7 @@ namespace GameShelf
             PreviewMouseMove += MoveTilePointer;
             PreviewMouseLeftButtonUp += ReleaseTilePointer;
             LostMouseCapture += TileCaptureLost;
+            InitializeShortcutDragHint();
             Deactivated += delegate
             {
                 EndTileDrag(false);
@@ -233,7 +234,8 @@ namespace GameShelf
 
         private void OpenSettings(object sender, RoutedEventArgs e) => ShowSettings();
 
-        private void ShowSettings(bool focusSteamPlaytime = false, Action back = null, bool focusUpdateNotifications = false)
+        private void ShowSettings(bool focusSteamPlaytime = false, Action back = null, bool focusUpdateNotifications = false,
+            bool focusEpicSync = false)
         {
             try
             {
@@ -276,6 +278,7 @@ namespace GameShelf
                 ShowPanel("Settings", settings);
                 if (focusSteamPlaytime) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(settings.FocusSteamPlaytime));
                 if (focusUpdateNotifications) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(settings.FocusUpdateNotifications));
+                if (focusEpicSync) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(settings.FocusEpicSync));
             }
             catch (Exception error) { AnnounceError("Couldn't open settings. " + error.Message); }
         }

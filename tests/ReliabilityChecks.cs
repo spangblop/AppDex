@@ -122,14 +122,19 @@ namespace GameShelf
                     return (UniformGrid)((DockPanel)drawer.Content).Children.OfType<ScrollViewer>().Single().Content;
                 }
                 var cards = WhatsNewCards();
-                Verify(cards.Children.Count == 6, "What's New contains the six approved 1.2.6 features");
+                Verify(cards.Children.Count == 2, "What's New contains the two approved 1.2.7 features");
+                var dropCard = cards.Children.OfType<Border>().Single();
+                var dropCopy = ((DockPanel)dropCard.Child).Children.OfType<StackPanel>().Single();
+                Verify(dropCopy.Children.OfType<TextBlock>().Any(text => text.Text == "Drag and drop shortcuts"),
+                    "What's New highlights shortcut importing");
                 void OpenCard(string title)
                 {
                     var card = WhatsNewCards().Children.OfType<Button>().Single(button => AutomationProperties.GetName(button) == title);
                     card.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }
-                OpenCard("Steam playtime syncing");
+                OpenCard("Epic Games sync fixed");
                 var settings = (UserControl)drawer.Content;
+                Verify(settings.FindName("EpicSyncToggle") is CheckBox, "Epic sync settings are reachable from What's New");
                 var gamesToggle = (CheckBox)settings.FindName("SteamSyncToggle");
                 var playtimeToggle = (CheckBox)settings.FindName("SteamPlaytimeToggle");
                 Verify(gamesToggle.IsChecked == false && playtimeToggle.IsChecked == false && playtimeToggle.Visibility == Visibility.Visible,
@@ -137,11 +142,11 @@ namespace GameShelf
                 playtimeToggle.IsChecked = true;
                 Verify(gamesToggle.IsChecked == false && playtimeToggle.IsChecked == true, "Enable playtime without importing Steam games");
                 playtimeToggle.IsChecked = false;
-                OpenCard("Update notifications");
-                var updateToggle = (CheckBox)((UserControl)drawer.Content).FindName("UpdateNotificationsToggle");
+                var updateToggle = (CheckBox)settings.FindName("UpdateNotificationsToggle");
                 Verify(updateToggle.IsChecked == true, "Update notification settings are reachable and enabled by default");
-                OpenCard("Credits");
-                Verify(((TextBlock)window.FindName("DrawerTitle")).Text == "Credits", "Open Credits from What's New");
+                windowType.GetMethod("OpenCredits", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(window, new object[] { null, null });
+                Verify(((TextBlock)window.FindName("DrawerTitle")).Text == "Credits", "Open Credits");
 
                 foreach (string resource in new[] { "Assets/EasterEgg2Face.jpg", "Assets/EasterEgg2Scare.jpg", "Assets/ModProviders/Thunderstore-setup-error.jpg", "Assets/MorphoReveal.jpg" })
                 {
@@ -350,6 +355,12 @@ namespace GameShelf
 #if !APPDEX_MANUAL_DOWNLOAD
         private sealed class TestReleaseFeed : HttpMessageHandler
         {
+            internal readonly Version NewVersion;
+            internal TestReleaseFeed()
+            {
+                var current = new Version(AppBuild.VersionNumber);
+                NewVersion = new Version(current.Major, current.Minor, current.Build + 1);
+            }
             internal bool Published;
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
             {
@@ -361,7 +372,7 @@ namespace GameShelf
                 }
                 else
                 {
-                    string version = Published ? "1.2.7" : "1.2.5";
+                    string version = Published ? NewVersion.ToString(3) : "1.0.0";
                     string filename = "AppDex-" + version + "-Windows.zip";
                     string json = "[{\"tag_name\":\"v" + version + "\",\"draft\":false,\"assets\":[{\"name\":\"" + filename +
                         "\",\"state\":\"uploaded\",\"size\":1000,\"digest\":\"sha256:" + new string('a', 64) +
@@ -381,7 +392,7 @@ namespace GameShelf
                 Verify(poller.Check(CancellationToken.None).GetAwaiter().GetResult() == null, "Ignore an older release");
                 feed.Published = true;
                 var update = poller.Check(CancellationToken.None).GetAwaiter().GetResult();
-                Verify(update?.Version == new Version(1, 2, 7), "Detect a newly published update without restarting");
+                Verify(update?.Version == feed.NewVersion, "Detect a newly published update without restarting");
             }
         }
 #endif

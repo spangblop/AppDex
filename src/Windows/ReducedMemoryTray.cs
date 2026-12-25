@@ -96,7 +96,7 @@ namespace GameShelf
             using (var dispatch = new Forms.Control())
             using (var menu = new Forms.ContextMenuStrip())
             using (var icon = Icon.ExtractAssociatedIcon(typeof(ReducedMemoryTray).Assembly.Location))
-            using (var tray = new Forms.NotifyIcon { Icon = icon, Text = AppBuild.Name, ContextMenuStrip = menu })
+            using (var tray = new Forms.NotifyIcon { Icon = icon, Text = AppBuild.Name + " · Playtime tracking", ContextMenuStrip = menu })
             using (var timer = new Forms.Timer())
             {
                 menu.Items.Add("Open " + AppBuild.Name);

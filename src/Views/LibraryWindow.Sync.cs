@@ -16,6 +16,7 @@ namespace GameShelf
         private readonly HashSet<string> syncingStores = new HashSet<string>();
         private readonly Dictionary<string, string> syncErrors = new Dictionary<string, string>();
         private int syncRevision;
+        private bool previousSteamSync, previousEpicSync;
         private bool awaitingSteamIdentityScan;
         private Dictionary<uint, long> steamPlaytimes;
         private bool HasSteamPlaytimeLinks => preferences.GlobalSteamPlaytime ||
@@ -55,6 +56,8 @@ namespace GameShelf
             librarySync.Tick += delegate { PollLibrarySync(); };
             Closed += delegate { librarySync.Stop(); syncRevision++; };
             awaitingSteamIdentityScan = catalog.NeedsSteamInstallDirectoryRepair;
+            previousSteamSync = preferences.SyncSteam;
+            previousEpicSync = preferences.SyncEpic;
             UpdateLibrarySync();
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
@@ -70,6 +73,18 @@ namespace GameShelf
             ResizeLibrary();
             if (AppBuild.IsPreview || catalog.LoadError != null) return;
             RefreshEmptyLibrarySync();
+
+            try
+            {
+                catalog.RestoreRemovedOnSync(preferences.SyncSteam && !previousSteamSync,
+                    preferences.SyncEpic && !previousEpicSync);
+                previousSteamSync = preferences.SyncSteam;
+                previousEpicSync = preferences.SyncEpic;
+            }
+            catch (Exception error)
+            {
+                AnnounceError("Couldn't reset library sync exclusions. " + error.Message);
+            }
 
             syncRevision++;
             syncErrors.Clear();

@@ -50,7 +50,7 @@ namespace GameShelf
             DockPanel.SetDock(dimensions, Dock.Right);
             var header = new DockPanel { Children = { dimensions, label } };
 
-            var example = Game.Library().First(game => game.Id == "waves");
+            var example = Game.Library().First(game => game.Id == "bedrock");
             example.UpdateStatistics(8, TimeSpan.FromMinutes(385).Ticks, false);
             tile.DataContext = example;
             tile.RenderTransform = scale;

@@ -149,7 +149,7 @@
                       Visibility="Collapsed" Foreground="{DynamicResource AppMuted}" Margin="4,0,4,6" TextWrapping="Wrap"/>
                   <CheckBox x:Name="EpicSyncToggle" Content="Sync installed Epic Games titles" Style="{StaticResource SettingSwitch}"
                       Checked="ChangeLibrarySync" Unchecked="ChangeLibrarySync"/>
-                  <TextBlock Text="Automatically add installed games while the launcher is open or in the tray. Uninstalled games keep their tiles and playtime."
+                  <TextBlock Text="Automatically add installed games while the launcher is open or in the tray. Uninstalled games keep their tiles and playtime. Turn a store's sync off and back on to include previously removed games again."
                       Margin="4,5,4,0" TextWrapping="Wrap" Foreground="{DynamicResource AppMuted}"/>
                 </StackPanel>
               </Border>

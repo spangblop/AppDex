@@ -90,6 +90,13 @@ namespace GameShelf
             UpdateNotificationsToggle.Focus();
         }
 
+        internal void FocusEpicSync()
+        {
+            SettingsTabs.SelectedIndex = 0;
+            EpicSyncToggle.BringIntoView();
+            EpicSyncToggle.Focus();
+        }
+
         private void OpenShortcutManager(object sender, RoutedEventArgs e)
         {
             editor.Commit();

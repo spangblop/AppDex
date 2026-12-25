@@ -5,6 +5,8 @@
     Foreground="{DynamicResource AppText}" FontFamily="{DynamicResource AppBodyFont}" FontSize="{DynamicResource AppBodySize}"
     Width="1110" Height="690" MinWidth="340" MinHeight="340"
     WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
+    AllowDrop="True" PreviewDragEnter="PreviewShortcutDrag" PreviewDragOver="PreviewShortcutDrag"
+    PreviewDragLeave="LeaveShortcutDrag" PreviewDrop="DropShortcuts"
     TextOptions.TextFormattingMode="Display">
   <Window.Resources>
     <ResourceDictionary>
@@ -1149,6 +1151,28 @@
         <TextBlock x:Name="LaunchNoticeText" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
       </DockPanel>
     </Border>
+    <Grid x:Name="ShortcutDropOverlay" Panel.ZIndex="6" Visibility="Collapsed" IsHitTestVisible="False"
+        Background="#88000000" AutomationProperties.Name="Drop shortcuts to add them to AppDex">
+      <Border Margin="12" BorderBrush="{DynamicResource AppAccent}" BorderThickness="2"
+          CornerRadius="{DynamicResource AppChromeCorner}"/>
+      <Border HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="330" Margin="22" Padding="27,22"
+          Background="{DynamicResource AppPanel}" BorderBrush="{DynamicResource AppAccent}"
+          BorderThickness="1" CornerRadius="{DynamicResource AppChromeCorner}">
+        <StackPanel>
+          <Border Width="74" Height="74" CornerRadius="37" BorderBrush="{DynamicResource AppAccent}"
+              BorderThickness="2" HorizontalAlignment="Center" Margin="0,0,0,15">
+            <Grid Width="33" Height="33" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <Rectangle Width="33" Height="4" RadiusX="2" RadiusY="2" Fill="{DynamicResource AppAccentText}"/>
+              <Rectangle Width="4" Height="33" RadiusX="2" RadiusY="2" Fill="{DynamicResource AppAccentText}"/>
+            </Grid>
+          </Border>
+          <TextBlock Text="Drop to add to AppDex" FontSize="21" FontWeight="Bold" TextWrapping="Wrap"
+              TextAlignment="Center" FontFamily="{DynamicResource AppDisplayFont}"/>
+          <TextBlock Text="Release the shortcut inside this window" Margin="0,7,0,0"
+              Foreground="{DynamicResource AppMuted}" TextWrapping="Wrap" TextAlignment="Center"/>
+        </StackPanel>
+      </Border>
+    </Grid>
   </Grid>
   </Grid>
 </Window>

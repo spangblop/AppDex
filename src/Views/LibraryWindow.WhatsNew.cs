@@ -34,7 +34,8 @@ namespace GameShelf
         {
             var features = new UniformGrid { Columns = Math.Min(2, WhatsNew.Features.Length) };
             foreach (var feature in WhatsNew.Features)
-                features.Children.Add(WhatsNewCard(feature.Feature, feature.Preview, feature.Heading, WhatsNewAction(feature.Feature)));
+                features.Children.Add(WhatsNewCard(feature.Feature, feature.Preview, feature.Heading,
+                    feature.Description, WhatsNewAction(feature.Feature)));
             features.SizeChanged += delegate
             {
                 int columns = features.ActualWidth >= 560 ? Math.Min(2, WhatsNew.Features.Length) : 1;
@@ -64,18 +65,14 @@ namespace GameShelf
         {
             switch (feature)
             {
-                case WhatsNewFeature.SteamPlaytime:
-                    return () => ShowSettings(focusSteamPlaytime: true);
-                case WhatsNewFeature.UpdateNotifications:
-                    return () => ShowSettings(focusUpdateNotifications: true);
-                case WhatsNewFeature.Credits:
-                    return () => OpenCredits(null, null);
+                case WhatsNewFeature.EpicSync:
+                    return () => ShowSettings(focusEpicSync: true);
                 default:
                     return null;
             }
         }
 
-        private FrameworkElement WhatsNewCard(WhatsNewFeature feature, string previewFile, string title, Action open)
+        private FrameworkElement WhatsNewCard(WhatsNewFeature feature, string previewFile, string title, string description, Action open)
         {
             FrameworkElement image = previewFile == null
                 ? WhatsNewPreview(feature)
@@ -91,7 +88,11 @@ namespace GameShelf
 
             var heading = new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold,
                 TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-            var content = new DockPanel { Children = { preview, heading } };
+            var detail = new TextBlock { Text = description, FontSize = 12, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 5, 0, 0) };
+            detail.SetResourceReference(ForegroundProperty, "AppMuted");
+            var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { heading, detail } };
+            var content = new DockPanel { Children = { preview, copy } };
             var padding = new Thickness(12, 10, 12, 12);
             var margin = new Thickness(4, 0, 4, 8);
             if (open != null)
@@ -119,42 +120,24 @@ namespace GameShelf
             }
             switch (feature)
             {
-                case WhatsNewFeature.SteamPlaytime:
-                    preview.Children.Add(Label("Library sync", 13));
-                    var sync = new CheckBox { Content = "Sync Steam playtime", IsChecked = true,
+                case WhatsNewFeature.ShortcutDrop:
+                    var plus = Label("+", 38, true);
+                    plus.TextAlignment = TextAlignment.Center;
+                    var dropLabel = Label("Drop to add", 15, true);
+                    dropLabel.TextAlignment = TextAlignment.Center;
+                    var drop = new Border { Padding = new Thickness(10, 3, 10, 8),
+                        BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8),
+                        Child = new StackPanel { Children = { plus, dropLabel } } };
+                    drop.SetResourceReference(Border.BorderBrushProperty, "AppAccent");
+                    drop.SetResourceReference(BackgroundProperty, "AppControl");
+                    preview.Children.Add(drop);
+                    break;
+                case WhatsNewFeature.EpicSync:
+                    preview.Children.Add(Label("Library sync", 15));
+                    var sync = new CheckBox { Content = "Sync Epic Games", IsChecked = true,
                         Style = (Style)FindResource("SettingSwitch"), Focusable = false };
                     preview.Children.Add(sync);
-                    break;
-                case WhatsNewFeature.UpdateDetection:
-                    preview.Children.Add(Label("↻  Checking for updates", 13));
-                    var available = new Border { Padding = new Thickness(6), CornerRadius = new CornerRadius(5) };
-                    available.SetResourceReference(BackgroundProperty, "AppAccent");
-                    var update = Label("Update available", 15);
-                    update.SetResourceReference(ForegroundProperty, "AppAccentInk");
-                    available.Child = update;
-                    preview.Children.Add(available);
-                    break;
-                case WhatsNewFeature.UpdateNotifications:
-                    var notice = new Border { Padding = new Thickness(8), BorderThickness = new Thickness(1),
-                        CornerRadius = new CornerRadius(6) };
-                    notice.SetResourceReference(BackgroundProperty, "AppControl");
-                    notice.SetResourceReference(Border.BorderBrushProperty, "AppEdge");
-                    notice.Child = new StackPanel { Children = { Label("Update available", 15, true),
-                        Label("A new version is ready.", 12) } };
-                    preview.Children.Add(notice);
-                    break;
-                case WhatsNewFeature.Credits:
-                    preview.Children.Add(Label("Credits", 17));
-                    preview.Children.Add(Label("Developer · Spangblop", 12));
-                    preview.Children.Add(Label("Early testers / adopters", 12));
-                    break;
-                case WhatsNewFeature.StartupFix:
-                    preview.Children.Add(Label("Steam library sync", 15));
-                    preview.Children.Add(Label("✓  Startup fixed", 15, true));
-                    break;
-                case WhatsNewFeature.SmallerApp:
-                    preview.Children.Add(Label("2.52 MB → 1.49 MB", 14));
-                    preview.Children.Add(Label("−41%", 27, true));
+                    preview.Children.Add(Label("✓  Library up to date", 14, true));
                     break;
             }
             return new Viewbox { Stretch = Stretch.Uniform, Child = preview, IsHitTestVisible = false };

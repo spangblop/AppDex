@@ -35,6 +35,7 @@ namespace GameShelf
         [DataMember] public string Name;
         [DataMember(EmitDefaultValue = false)] public string Executable;
         [DataMember(EmitDefaultValue = false)] public string Arguments;
+        [DataMember(EmitDefaultValue = false)] public string WorkingDirectory;
         [DataMember(EmitDefaultValue = false)] public string Picture;
         [DataMember(EmitDefaultValue = false)] public string TrackingExecutable;
         [DataMember(EmitDefaultValue = false)] public ArtworkPlacement? ArtworkPlacement;
@@ -42,6 +43,7 @@ namespace GameShelf
         [DataMember(EmitDefaultValue = false)] public string SteamInstallDirectory;
         [DataMember(EmitDefaultValue = false)] public bool SteamNameNeedsRefresh;
         [DataMember(EmitDefaultValue = false)] public bool Removed;
+        [DataMember(EmitDefaultValue = false)] public bool RestoreOnSync;
         [DataMember(EmitDefaultValue = false)] public string EpicUri;
         [DataMember(EmitDefaultValue = false)] public string EpicArguments;
         [DataMember(EmitDefaultValue = false)] public string WebUrl;
@@ -76,7 +78,7 @@ namespace GameShelf
         public GameCatalog(string directory)
         {
             this.directory = directory;
-            var stock = Game.Library().ToDictionary(game => game.Id);
+            var stock = Game.Library(artworkCache: ArtworkCacheDirectory).ToDictionary(game => game.Id);
             var preferences = LibraryPreferences.Load(PreferencesFile);
             var previous = new HashSet<string>(preferences.Order.Concat(preferences.Pins)
                 .Concat(preferences.Groups.Where(group => group?.Apps != null).SelectMany(group => group.Apps)));
@@ -300,6 +302,7 @@ namespace GameShelf
                     throw new ArgumentException("Choose the app's executable (.exe).");
                 draft.Executable = Path.GetFullPath(path);
                 bool targetChanged = existing == null || !string.Equals(existing.Target, draft.Executable, StringComparison.OrdinalIgnoreCase);
+                if (targetChanged) draft.WorkingDirectory = null;
                 if (targetChanged && !File.Exists(draft.Executable)) throw new FileNotFoundException("The selected executable could not be found.");
                 if (Games.Any(g => g != existing && (string.Equals(g.Settings.Executable, draft.Executable, StringComparison.OrdinalIgnoreCase) ||
                     g.Settings.LaunchProfiles.Any(profile => string.Equals(profile.Executable, draft.Executable, StringComparison.OrdinalIgnoreCase)))))
@@ -477,14 +480,14 @@ namespace GameShelf
             var additions = new List<Game>();
             if (automatic)
             {
-                var ignored = new HashSet<uint>(saved.Where(s => s.Removed && s.SteamAppId != 0).Select(s => s.SteamAppId));
+                var ignored = new HashSet<uint>(saved.Where(s => s.Removed && !s.RestoreOnSync && s.SteamAppId != 0).Select(s => s.SteamAppId));
                 selected = selected.Where(title => !ignored.Contains(title.AppId));
             }
             var choices = NewSteamTitles(selected);
             if (choices.Length == 0) return additions;
             var entries = new List<GameSettings>(saved);
-            var stockApps = Game.Library().Where(g => g.SteamId != 0).ToDictionary(g => g.SteamId);
-            var removed = new HashSet<string>(saved.Where(s => s.Removed).Select(s => s.Id));
+            var stockApps = Game.Library(root, ArtworkCacheDirectory).Where(g => g.SteamId != 0).ToDictionary(g => g.SteamId);
+            var removed = new HashSet<string>(saved.Where(s => s.Removed && !s.RestoreOnSync).Select(s => s.Id));
             foreach (var title in choices)
             {
                 Game stock;
@@ -566,14 +569,17 @@ namespace GameShelf
             var removedEpic = saved.Where(s => s.Removed && s.EpicUri != null)
                 .ToLookup(s => s.EpicUri, StringComparer.OrdinalIgnoreCase);
             var stockApps = candidates.Any(c => c.SteamAppId != 0)
-                ? Game.Library().Where(g => g.SteamId != 0).ToDictionary(g => g.SteamId) : null;
+                ? Game.Library(artworkCache: ArtworkCacheDirectory).Where(g => g.SteamId != 0).ToDictionary(g => g.SteamId) : null;
             string steamRoot = null;
             foreach (var item in candidates)
             {
                 var removed = item.Uri == null ? null : removedEpic[item.Uri].FirstOrDefault();
-                if (automatic && removed != null) continue;
+                if (automatic && removed != null && !removed.RestoreOnSync) continue;
                 var settings = new GameSettings { Id = (item.Uri == null ? "user-" : "epic-") + Guid.NewGuid().ToString("N"),
-                    Name = item.Name, Executable = item.Executable, EpicUri = item.Uri, EpicArguments = item.Arguments };
+                    Name = item.Name, Executable = item.Executable, EpicUri = item.Uri,
+                    EpicArguments = item.Uri == null ? null : item.Arguments,
+                    Arguments = item.Uri == null && item.SteamAppId == 0 ? item.Arguments : null,
+                    WorkingDirectory = item.Uri == null && item.SteamAppId == 0 ? item.WorkingDirectory : null };
                 if (removed != null)
                 {
                     settings.Id = removed.Id;
@@ -632,6 +638,26 @@ namespace GameShelf
                 updates.Add(game, settings);
             }
             return updates;
+        }
+
+        internal void RestoreRemovedOnSync(bool steam, bool epic)
+        {
+            if (!steam && !epic) return;
+            if (LoadError != null) throw new InvalidOperationException(LoadError);
+            var entries = new List<GameSettings>(saved);
+            bool changed = false;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                if (!entry.Removed || entry.RestoreOnSync ||
+                    !((steam && entry.SteamAppId != 0) || (epic && entry.EpicUri != null))) continue;
+                // Keep the old ID, so restoring a game also reconnects its play history.
+                var restored = entry.Copy();
+                restored.RestoreOnSync = true;
+                entries[i] = restored;
+                changed = true;
+            }
+            if (changed) WriteEntries(entries);
         }
 
         internal void Remove(Game game)

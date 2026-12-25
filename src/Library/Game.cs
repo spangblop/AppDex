@@ -129,7 +129,7 @@ namespace GameShelf
             UpdateSearchWords();
             UpdateStatistics(0, 0, false);
             loadDefaultArtwork = steamCover;
-            if (!custom && !art.StartsWith("steam-", StringComparison.Ordinal) && !art.StartsWith("epic-", StringComparison.Ordinal))
+            if (steamCover == null && !custom && !art.StartsWith("steam-", StringComparison.Ordinal) && !art.StartsWith("epic-", StringComparison.Ordinal))
                 loadDefaultArtwork = () =>
                 {
                     var image = new BitmapImage();
@@ -287,13 +287,16 @@ namespace GameShelf
             Changed(nameof(ArtworkPlacement));
         }
 
-        public static Game[] Library()
+        public static Game[] Library(string steamRoot = null, string artworkCache = null)
         {
+            Game Steam(string name, string platform, uint id, string key, string aliases = "") =>
+                new Game(name, platform, "steam://rungameid/" + id, key, aliases,
+                    steamCover: () => SteamLibrary.Artwork(steamRoot ?? SteamLibrary.Locate(), id, artworkCache));
             return new[] {
-                new Game("Apex Legends", "STEAM", "steam://rungameid/1172470", "apex"),
-                new Game("Wuthering Waves", "STEAM", "steam://rungameid/3513350", "waves", "WuWa"),
+                Steam("Apex Legends", "STEAM", 1172470, "apex"),
+                Steam("Wuthering Waves", "STEAM", 3513350, "waves", "WuWa"),
                 new Game("Minecraft Bedrock", "WINDOWS", "Microsoft.MinecraftUWP_8wekyb3d8bbwe!Game", "bedrock", "for Windows"),
-                new Game("Beat Saber", "STEAM VR", "steam://rungameid/620980", "saber"),
+                Steam("Beat Saber", "STEAM VR", 620980, "saber"),
                 new Game("Minecraft Preview", "WINDOWS", "Microsoft.MinecraftWindowsBeta_8wekyb3d8bbwe!Game", "preview", "Bedrock beta for Windows")
             };
         }
@@ -446,11 +449,13 @@ namespace GameShelf
             if (game.IsWebsite) return new ProcessStartInfo(WebsiteUrl(settings.WebUrl)) { UseShellExecute = true };
             if (game.Custom)
                 return new ProcessStartInfo(settings.Executable, settings.Arguments ?? "") {
-                    WorkingDirectory = Path.GetDirectoryName(settings.Executable), UseShellExecute = true };
+                    WorkingDirectory = Directory.Exists(settings.WorkingDirectory) ? settings.WorkingDirectory :
+                        Path.GetDirectoryName(settings.Executable), UseShellExecute = true };
             if (settings.EpicUri != null)
             {
                 if (string.IsNullOrWhiteSpace(settings.Arguments))
-                    return new ProcessStartInfo(settings.EpicUri) { UseShellExecute = true };
+                    return new ProcessStartInfo(AppDiscovery.EpicLaunchUri(settings.EpicUri, AppDiscovery.EpicPreviewActive()))
+                        { UseShellExecute = true };
                 return new ProcessStartInfo(settings.Executable, (settings.EpicArguments + " " + settings.Arguments).Trim())
                     { WorkingDirectory = Path.GetDirectoryName(settings.Executable), UseShellExecute = true };
             }
