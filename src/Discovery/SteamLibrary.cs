@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -78,7 +77,8 @@ namespace GameShelf
             var stack = new Stack<Dictionary<string, object>>();
             stack.Push(root);
             string key = null;
-            foreach (Match match in Tokens.Matches(text))
+            // NextMatch lets the previous token go, even for a large localconfig.vdf.
+            for (Match match = Tokens.Match(text); match.Success; match = match.NextMatch())
             {
                 string token = match.Value;
                 if (token.StartsWith("//", StringComparison.Ordinal)) continue;
@@ -97,7 +97,11 @@ namespace GameShelf
                 }
                 else
                 {
-                    if (token[0] == '"') token = Regex.Replace(token.Substring(1, token.Length - 2), @"\\([""\\])", "$1");
+                    if (token[0] == '"')
+                    {
+                        token = token.Substring(1, token.Length - 2);
+                        if (token.IndexOf('\\') >= 0) token = Regex.Replace(token, @"\\([""\\])", "$1");
+                    }
                     if (key == null) key = token;
                     else { stack.Peek()[key] = token; key = null; }
                 }
@@ -198,15 +202,29 @@ namespace GameShelf
             return result;
         }
 
-        private static Dictionary<string, object> LibraryFolders(string root)
+        private static readonly ManifestCache<string[]> libraryRoots = new ManifestCache<string[]>();
+
+        private static string[] ReadLibraryRoots(string file)
+        {
+            var paths = new List<string>();
+            foreach (var row in Section(file, "libraryfolders"))
+            {
+                if (!uint.TryParse(row.Key, out _)) continue;
+                string path = row.Value as string ?? Value<string>(row.Value as Dictionary<string, object>, "path");
+                paths.Add(path);
+            }
+            return paths.ToArray();
+        }
+
+        private static string[] LibraryFolders(string root)
         {
             foreach (string directory in new[] { "steamapps", "config" })
             {
-                try { return Section(Path.Combine(root, directory, "libraryfolders.vdf"), "libraryfolders"); }
+                try { return libraryRoots.Read(Path.Combine(root, directory, "libraryfolders.vdf"), ReadLibraryRoots); }
                 catch (FileNotFoundException) { }
                 catch (DirectoryNotFoundException) { }
             }
-            return new Dictionary<string, object>();
+            return Array.Empty<string>();
         }
 
         public static SteamScan Installed(string steamRoot)
@@ -219,15 +237,17 @@ namespace GameShelf
             var location = SteamLocation.Read(SteamLocation.PreferencesFile);
             string client = location.FindClient();
             if (client == null && string.IsNullOrWhiteSpace(location.LibraryFolder)) return null;
-            return ScanInstalled(client, location.LibraryFolder).Titles.FirstOrDefault(title => title.AppId == appId);
+            return ScanInstalled(client, location.LibraryFolder, appId).Titles.FirstOrDefault(title => title.AppId == appId);
         }
 
         internal static bool IsPlaceholderName(string name, uint appId)
         {
             if (string.IsNullOrWhiteSpace(name)) return true;
-            string id = appId.ToString(CultureInfo.InvariantCulture);
-            return name.Trim().Equals("appid_" + id, StringComparison.OrdinalIgnoreCase) ||
-                name.Trim().Equals("Steam app " + id, StringComparison.OrdinalIgnoreCase) || name.Trim() == id;
+            name = name.Trim();
+            if (name.StartsWith("appid_", StringComparison.OrdinalIgnoreCase)) name = name.Substring(6);
+            else if (name.StartsWith("Steam app ", StringComparison.OrdinalIgnoreCase)) name = name.Substring(10);
+            else if (name[0] < '0' || name[0] > '9') return false;
+            return name == appId.ToString(CultureInfo.InvariantCulture);
         }
 
         private static string InstalledFolderName(string directory, uint appId)
@@ -247,7 +267,7 @@ namespace GameShelf
                 Value<string>(info, "appid"), Value<string>(info, "StateFlags"));
         }
 
-        internal static SteamScan ScanInstalled(string steamRoot, string additionalLibrary)
+        internal static SteamScan ScanInstalled(string steamRoot, string additionalLibrary, uint? onlyApp = null)
         {
             steamRoot = steamRoot ?? additionalLibrary;
             if (string.IsNullOrEmpty(steamRoot)) throw new DirectoryNotFoundException("Choose your Steam installation or library folder to find installed apps.");
@@ -256,11 +276,8 @@ namespace GameShelf
             var result = new SteamScan();
             try
             {
-                foreach (var row in LibraryFolders(steamRoot))
+                foreach (var path in LibraryFolders(steamRoot))
                 {
-                    uint index;
-                    if (!uint.TryParse(row.Key, out index)) continue;
-                    string path = row.Value as string ?? Value<string>(row.Value as Dictionary<string, object>, "path");
                     if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path))
                         throw new InvalidDataException("Invalid Steam library folder.");
                     folders.Add(Path.GetFullPath(path));
@@ -269,11 +286,12 @@ namespace GameShelf
             catch (Exception e) when (IsFileError(e)) { result.Unreadable++; }
 
             var ids = new HashSet<uint>();
+            string pattern = onlyApp.HasValue ? "appmanifest_" + onlyApp.Value.ToString(CultureInfo.InvariantCulture) + ".acf" : "appmanifest_*.acf";
             foreach (string folder in folders)
             {
                 string apps = Path.Combine(folder, "steamapps");
                 string[] manifests;
-                try { manifests = Directory.GetFiles(apps, "appmanifest_*.acf"); }
+                try { manifests = Directory.GetFiles(apps, pattern); }
                 catch (Exception e) when (IsFileError(e)) { result.Unreadable++; continue; }
                 foreach (string manifest in manifests)
                 {
@@ -299,6 +317,7 @@ namespace GameShelf
                         bool fallback = IsPlaceholderName(name, id);
                         if (ids.Add(id)) result.Titles.Add(new SteamTitle { AppId = id,
                             Name = fallback ? InstalledFolderName(dir, id) : name, Directory = install, NameNeedsRefresh = fallback });
+                        if (onlyApp == id) return result;
                     }
                     catch (Exception e) when (IsFileError(e)) { result.Unreadable++; }
                 }
@@ -306,7 +325,12 @@ namespace GameShelf
             return result;
         }
 
-        public static ImageSource Artwork(string root, uint id, string artworkCache = null)
+        private static readonly string[] coverFiles =
+            (from type in new[] { "library_header", "library_header_2x", "header", "library_hero", "library_capsule", "library_600x900" }
+             from extension in new[] { ".jpg", ".png", ".jpeg" }
+             select type + extension).ToArray();
+
+        public static ImageSource Artwork(string root, uint id, string artworkCache = null, int bound = 720)
         {
             if (root != null)
             {
@@ -315,23 +339,23 @@ namespace GameShelf
                     string cache = Path.Combine(root, "appcache", "librarycache");
                     string number = id.ToString(CultureInfo.InvariantCulture);
                     string dir = Path.Combine(cache, number);
-                    var files = Directory.Exists(dir) ? Directory.GetFiles(dir, "*", SearchOption.AllDirectories) : Array.Empty<string>();
-                    foreach (string type in new[] { "library_header", "library_header_2x", "header", "library_hero", "library_capsule", "library_600x900" })
-                    foreach (string extension in new[] { ".jpg", ".png", ".jpeg" })
+                    var files = Directory.Exists(dir) ? Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
+                        .ToLookup(Path.GetFileName, StringComparer.OrdinalIgnoreCase) : null;
+                    foreach (string filename in coverFiles)
                     {
-                        string filename = type + extension;
-                        var matching = files.Where(p => string.Equals(Path.GetFileName(p), filename, StringComparison.OrdinalIgnoreCase))
-                            .Concat(new[] { Path.Combine(cache, number + "_" + filename) });
-                        foreach (string image in matching)
-                        {
-                            var cover = TryReadArtwork(image, 480);
-                            if (cover != null) return cover;
-                        }
+                        if (files != null)
+                            foreach (string image in files[filename])
+                            {
+                                var cover = TryReadArtwork(image, bound);
+                                if (cover != null) return cover;
+                            }
+                        var legacy = TryReadArtwork(Path.Combine(cache, number + "_" + filename), bound);
+                        if (legacy != null) return legacy;
                     }
                 }
                 catch (Exception e) when (IsFileError(e) || e is FormatException) { }
             }
-            return artworkCache == null ? null : TryReadArtwork(CachedArtworkFile(artworkCache, id), 720);
+            return artworkCache == null ? null : TryReadArtwork(CachedArtworkFile(artworkCache, id), bound);
         }
 
         private static BitmapSource TryReadArtwork(string path, int bound)
@@ -353,7 +377,7 @@ namespace GameShelf
                 Directory.CreateDirectory(cache);
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(cover));
-                using (var output = File.Open(staging, FileMode.CreateNew)) encoder.Save(output);
+                using (var output = File.Open(staging, FileMode.CreateNew, FileAccess.Write)) encoder.Save(output);
                 if (File.Exists(destination)) File.Replace(staging, destination, null);
                 else File.Move(staging, destination);
             }
@@ -362,10 +386,14 @@ namespace GameShelf
             return cover;
         }
 
+        private static readonly Lazy<HttpClient> artworkClient = new Lazy<HttpClient>(() =>
+            new HttpClient(new HttpClientHandler { UseCookies = false })
+            { Timeout = TimeSpan.FromSeconds(8), MaxResponseContentBufferSize = 4 * 1024 * 1024 });
+
         private static async Task<BitmapSource> DownloadArtwork(uint id, int bound)
         {
             string app = id.ToString(CultureInfo.InvariantCulture);
-            using (var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8), MaxResponseContentBufferSize = 4 * 1024 * 1024 })
+            var client = artworkClient.Value;
             foreach (string url in new[] {
                 "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/" + app + "/header.jpg",
                 "https://cdn.cloudflare.steamstatic.com/steam/apps/" + app + "/header.jpg",
@@ -398,19 +426,10 @@ namespace GameShelf
             return "";
         }
 
-        internal static List<RunningGame> Running(Dictionary<string, string> tracked, int session)
+        internal static List<RunningGame> Running(Dictionary<string, string> tracked, string client)
         {
             var result = new List<RunningGame>();
-            if (tracked.Count == 0) return result;
-            string client = null;
-            foreach (var process in Process.GetProcessesByName("steam"))
-            using (process)
-            {
-                try { if (process.SessionId == session) client = "steam/" + process.Id + "/" + process.StartTime.ToUniversalTime().Ticks; }
-                catch (InvalidOperationException) { }
-                catch (System.ComponentModel.Win32Exception) { }
-            }
-            if (client == null) return result;
+            if (tracked.Count == 0 || client == null) return result;
             try
             {
                 using (var steam = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
@@ -421,9 +440,12 @@ namespace GameShelf
                     object foreground = steam.GetValue("RunningAppID");
                     if (foreground is int) active.Add(unchecked((uint)(int)foreground).ToString(CultureInfo.InvariantCulture));
                     if (apps != null)
-                        foreach (string key in apps.GetSubKeyNames().Where(tracked.ContainsKey))
+                        foreach (string key in apps.GetSubKeyNames())
+                        {
+                            if (!tracked.ContainsKey(key) || active.Contains(key)) continue;
                             using (var app = apps.OpenSubKey(key))
                                 if (app != null && object.Equals(app.GetValue("Running"), 1)) active.Add(key);
+                        }
                     foreach (string id in active.Where(tracked.ContainsKey))
                         result.Add(new RunningGame { GameId = tracked[id], Instance = client + "/" + id });
                 }

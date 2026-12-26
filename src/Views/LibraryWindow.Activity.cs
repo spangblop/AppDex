@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -134,27 +135,31 @@ namespace GameShelf
             } }, input);
         }
 
-        private void ExportSessions()
+        private async void ExportSessions()
         {
             var dialog = new SaveFileDialog { Filter = "CSV file (*.csv)|*.csv", FileName = "AppDex playtime.csv" };
             if (dialog.ShowDialog(this) != true) return;
             try
             {
-                SaveActivityExport(dialog.FileName, output =>
+                string destination = dialog.FileName;
+                // Snapshot mutable history before sorting and writing on a worker.
+                var rows = PlaySessions().Select(item => (item.Game.Name, item.Session.Profile,
+                    item.Session.Start, item.Session.End, item.Session.Duration)).ToArray();
+                await Task.Run(() => SaveActivityExport(destination, output =>
                 {
                     using (var writer = new StreamWriter(output, new UTF8Encoding(true), 4096, leaveOpen: true))
                     {
                         writer.WriteLine("Game,Profile,Started UTC,Ended UTC,Minutes played");
-                        foreach (var item in PlaySessions().OrderByDescending(pair => pair.Session.Start))
-                            writer.WriteLine(string.Join(",", CsvValue(item.Game.Name), CsvValue(item.Session.Profile ?? "Default"),
-                                new DateTime(item.Session.Start, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
-                                new DateTime(item.Session.End, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
-                                TimeSpan.FromTicks(item.Session.Duration).TotalMinutes.ToString("0.##", CultureInfo.InvariantCulture)));
+                        foreach (var item in rows.OrderByDescending(row => row.Start))
+                            writer.WriteLine(string.Join(",", CsvValue(item.Name), CsvValue(item.Profile ?? "Default"),
+                                new DateTime(item.Start, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
+                                new DateTime(item.End, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
+                                TimeSpan.FromTicks(item.Duration).TotalMinutes.ToString("0.##", CultureInfo.InvariantCulture)));
                     }
-                });
-                Announce("Playtime exported.");
+                }));
+                if (!libraryClosed) Announce("Playtime exported.");
             }
-            catch (Exception error) { AnnounceError("Couldn't export playtime. " + error.Message); }
+            catch (Exception error) { if (!libraryClosed) AnnounceError("Couldn't export playtime. " + error.Message); }
         }
 
         private void OpenYearInReview()
@@ -178,7 +183,7 @@ namespace GameShelf
             } });
         }
 
-        private void ExportYearCard(int year, string[] lines)
+        private async void ExportYearCard(int year, string[] lines)
         {
             var dialog = new SaveFileDialog { Filter = "PNG image (*.png)|*.png", FileName = "AppDex " + year + " in review.png" };
             if (dialog.ShowDialog(this) != true) return;
@@ -195,12 +200,17 @@ namespace GameShelf
                 }
                 var bitmap = new RenderTargetBitmap(900, 560, 96, 96, PixelFormats.Pbgra32);
                 bitmap.Render(graphic);
-                var encoder = new PngBitmapEncoder();
-                encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                SaveActivityExport(dialog.FileName, encoder.Save);
-                Announce("Year in review saved.");
+                bitmap.Freeze();
+                string destination = dialog.FileName;
+                await Task.Run(() =>
+                {
+                    var encoder = new PngBitmapEncoder();
+                    encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                    SaveActivityExport(destination, encoder.Save);
+                });
+                if (!libraryClosed) Announce("Year in review saved.");
             }
-            catch (Exception error) { AnnounceError("Couldn't save the year in review. " + error.Message); }
+            catch (Exception error) { if (!libraryClosed) AnnounceError("Couldn't save the year in review. " + error.Message); }
         }
 
         private static void SaveActivityExport(string destination, Action<Stream> write)

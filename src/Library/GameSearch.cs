@@ -13,7 +13,8 @@ namespace GameShelf
 
         internal static string[] Tokens(string text)
         {
-            return Words.Matches(text ?? "").Cast<Match>().Select(match => match.Value.ToUpperInvariant()).ToArray();
+            if (string.IsNullOrWhiteSpace(text)) return Array.Empty<string>();
+            return Words.Matches(text).Cast<Match>().Select(match => match.Value.ToUpperInvariant()).ToArray();
         }
 
         internal static int Score(string[] terms, string[] words)
@@ -22,13 +23,21 @@ namespace GameShelf
             foreach (string term in terms)
             {
                 int best = 0;
+                int limit = term.Length >= 7 ? MaxEdits : 1;
+                bool? fuzzy = null;
                 foreach (string word in words)
                 {
                     if (word == term) { best = 5; break; }
-                    if (word.StartsWith(term, StringComparison.Ordinal)) best = Math.Max(best, 4);
-                    else if (word.Contains(term)) best = Math.Max(best, 3);
-                    else if (best == 0 && term.Length >= 4 && term.Length <= MaxFuzzyLength && term.Any(char.IsLetter) &&
-                        Near(term, word, term.Length >= 7 ? MaxEdits : 1)) best = 1;
+                    if (best == 4) continue;
+                    int at = word.IndexOf(term, StringComparison.Ordinal);
+                    if (at == 0) best = 4;
+                    else if (at > 0) best = 3;
+                    else if (best == 0 && term.Length >= 4 && term.Length <= MaxFuzzyLength &&
+                        Math.Abs(term.Length - word.Length) <= limit)
+                    {
+                        if (!fuzzy.HasValue) fuzzy = term.Any(char.IsLetter);
+                        if (fuzzy.Value && Near(term, word, limit)) best = 1;
+                    }
                 }
                 if (best == 0) return -1;
                 score += best;
@@ -41,7 +50,6 @@ namespace GameShelf
 
         private static bool Near(string term, string word, int limit)
         {
-            if (Math.Abs(term.Length - word.Length) > limit) return false;
             const int stride = MaxFuzzyLength + MaxEdits + 1;
             var distance = rows ?? (rows = new int[stride * 3]);
             int older = 2 * stride, previous = 0, current = stride;
@@ -49,7 +57,13 @@ namespace GameShelf
             for (int i = 1; i <= term.Length; i++)
             {
                 int minimum = distance[current] = i;
-                for (int j = 1; j <= word.Length; j++)
+                // A match within the edit limit cannot leave this diagonal band.
+                // Set guards explicitly because the three rows are reused across searches.
+                int first = Math.Max(1, i - limit);
+                int last = Math.Min(word.Length, i + limit);
+                if (first > 1) distance[current + first - 1] = limit + 1;
+                if (last < word.Length) distance[current + last + 1] = limit + 1;
+                for (int j = first; j <= last; j++)
                 {
                     int change = term[i - 1] == word[j - 1] ? 0 : 1;
                     int edits = Math.Min(distance[previous + j] + 1,

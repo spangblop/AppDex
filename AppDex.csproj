@@ -137,15 +137,32 @@
     <Page Include="src\Views\SettingsPane.xaml"><Generator>MSBuild:Compile</Generator></Page>
     <Page Include="src\Views\ImportPane.xaml"><Generator>MSBuild:Compile</Generator></Page>
     <Resource Include="Assets\*.jpg" />
-    <Resource Include="Assets\AppDex.ico" />
     <Resource Include="Assets\AppDexMark.png" />
     <Resource Include="Assets\ModProviders\*.png" Exclude="Assets\ModProviders\Thunderstore-setup-error.png" />
     <Resource Include="Assets\ModProviders\Thunderstore-setup-error.jpg" />
     <Resource Include="Assets\secret_mask.png" />
     <Resource Include="Assets\CreditsCat.png" />
-    <EmbeddedResource Include="Assets\Sounds\*.wav">
+    <SoundEffect Include="Assets\Sounds\drop.wav;Assets\Sounds\launch.wav;Assets\Sounds\laser.wav;Assets\Sounds\notice.wav;Assets\Sounds\morphoflash.wav;Assets\Sounds\vanish.wav" />
+    <EmbeddedResource Include="Assets\Sounds\*.wav" Exclude="@(SoundEffect)">
       <LogicalName>AppDex.Sounds.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <!-- Compress the SoundPlayer cues. Keep low-latency hover, looping and timed clips directly accessible. -->
+  <ItemGroup>
+    <EmbeddedResource Include="$(IntermediateOutputPath)Effects.zip">
+      <LogicalName>AppDex.Sounds.Effects.zip</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+  <Target Name="CompressSoundEffects" BeforeTargets="PrepareForBuild"
+          Inputs="@(SoundEffect);$(MSBuildProjectDirectory)\AppDex.csproj" Outputs="$(IntermediateOutputPath)Effects.zip">
+    <Copy SourceFiles="@(SoundEffect)" DestinationFolder="$(IntermediateOutputPath)Effects">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+    <ZipDirectory SourceDirectory="$(IntermediateOutputPath)Effects"
+                  DestinationFile="$(IntermediateOutputPath)Effects.zip" Overwrite="true" />
+    <ItemGroup>
+      <FileWrites Include="$(IntermediateOutputPath)Effects.zip" />
+    </ItemGroup>
+  </Target>
 </Project>

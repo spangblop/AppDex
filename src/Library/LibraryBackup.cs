@@ -129,7 +129,7 @@ namespace GameShelf
         private static void Extract(ZipArchiveEntry entry, string file)
         {
             using (var input = entry.Open())
-            using (var output = File.Open(file, FileMode.CreateNew))
+            using (var output = File.Open(file, FileMode.CreateNew, FileAccess.Write))
             {
                 var buffer = new byte[65536];
                 long left = entry.Length;

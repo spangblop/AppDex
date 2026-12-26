@@ -17,6 +17,8 @@ namespace GameShelf
         private static readonly string[] Sources = { null, "Steam", "Windows", "Epic Games", "Web" };
         private readonly List<string> visibleIds = new List<string>();
         private readonly Dictionary<string, Button> tiles = new Dictionary<string, Button>();
+        // Replace on every library change. Search and artwork callbacks can reuse this index.
+        private Dictionary<string, Game> libraryById;
         private readonly DispatcherTimer trayArtworkCleanup = new DispatcherTimer(DispatcherPriority.ContextIdle)
         {
             Interval = TimeSpan.FromSeconds(1)
@@ -34,6 +36,11 @@ namespace GameShelf
         private DispatcherOperation pendingLibraryPreload;
         private readonly Queue<Game> artworkQueue = new Queue<Game>();
         private readonly HashSet<Game> queuedArtwork = new HashSet<Game>();
+        private readonly Queue<Game> viewportArtwork = new Queue<Game>();
+        private readonly Queue<(ImageSource Image, long Bytes)> recentArtwork = new Queue<(ImageSource, long)>();
+        private long cachedBytes;
+        private int firstTile = -1, lastTile, rowColumns, tilePixels;
+        private double rowHeight;
         private readonly Queue<Game> missingSteamArtwork = new Queue<Game>();
         private readonly HashSet<uint> requestedSteamArtwork = new HashSet<uint>();
         private bool findingSteamArtwork;
@@ -54,17 +61,20 @@ namespace GameShelf
         {
             if (tileDrag != null) EndTileDrag(false);
             activityOrderDirty = false;
-            var all = Games.ToDictionary(g => g.Id);
+            var all = libraryById = Games.ToDictionary(g => g.Id);
             preferences.Sync(all.Keys);
             if (preferences.FreddyScareTarget != null && !all.ContainsKey(preferences.FreddyScareTarget))
             {
                 preferences.FreddyScareTarget = FreddyEasterEgg.MostPlayed(all.Values, trackedActivity)?.Id;
                 QueuePreferences();
             }
+            Action<Game> request = RequestArtwork;
             foreach (var game in all.Values)
+            {
+                if (keepLibraryWarm || libraryVisible) game.RequestArtwork = request;
                 game.SetPreferredInstance(PreferredInstance(game)?.InstanceId);
+            }
             libraryNeedsRender = true;
-            if (keepLibraryWarm || libraryVisible) QueueArtwork(all);
             if (keepLibraryWarm)
             {
                 if (!libraryVisible && pendingLibraryPreload == null)
@@ -73,7 +83,7 @@ namespace GameShelf
                     {
                         pendingLibraryPreload = null;
                         if (libraryClosed || libraryVisible || !libraryNeedsRender) return;
-                        RenderLibraryContents(Games.ToDictionary(game => game.Id));
+                        RenderLibraryContents(libraryById);
                         if (!IsLoaded)
                         {
                             new WindowInteropHelper(this).EnsureHandle();
@@ -93,36 +103,68 @@ namespace GameShelf
             RenderLibrary();
         }
 
-        private void QueueArtwork(Dictionary<string, Game> all)
+        private void RequestArtwork(Game game)
         {
-            var pending = new HashSet<Game>(all.Values.Where(game => !game.HasArtwork && !queuedArtwork.Contains(game)));
-            var launchLook = preferences.QuickLaunchLook;
-            var quickGames = launchLook.VisibleGames(all.Values).Where(pending.Contains);
-            quickGames = launchLook.UsesManualOrder ? launchLook.OrderTiles(quickGames) :
-                quickGames.OrderByDescending(game => game.Playing).ThenByDescending(game => game.Launches)
-                    .ThenBy(game => game.Name, StringComparer.CurrentCultureIgnoreCase);
-            var firstGames = preferences.Pins.Select(id => all[id]).Concat(quickGames);
-            foreach (var game in firstGames.Concat(all.Values).Where(pending.Remove))
-            {
-                game.UseArtworkPreload();
-                queuedArtwork.Add(game);
-                artworkQueue.Enqueue(game);
-            }
-            if (warmingArtwork || artworkQueue.Count == 0) return;
+            if (libraryClosed || !(keepLibraryWarm || libraryVisible) || !IsCurrentGame(game)) return;
+            // A pin, editor or Quick Launch binding can outlive the current viewport.
+            if (!queuedArtwork.Add(game)) return;
+            artworkQueue.Enqueue(game);
+            StartArtworkWorker();
+        }
+
+        private void StartArtworkWorker()
+        {
+            if (warmingArtwork || libraryClosed || (artworkQueue.Count == 0 && viewportArtwork.Count == 0)) return;
             warmingArtwork = true;
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(WarmArtwork));
         }
 
+        private void RememberArtwork(ImageSource image)
+        {
+            if (image == null) return;
+            // Decoded pixels, not compressed file sizes. Displayed covers remain owned by WPF.
+            long bytes = image is System.Windows.Media.Imaging.BitmapSource bitmap
+                ? (long)bitmap.PixelWidth * bitmap.PixelHeight * Math.Max(4, (bitmap.Format.BitsPerPixel + 7) / 8)
+                : 32 * 1024;
+            recentArtwork.Enqueue((image, bytes));
+            cachedBytes += bytes;
+            while (cachedBytes > 24L * 1024 * 1024 || recentArtwork.Count > 128)
+                cachedBytes -= recentArtwork.Dequeue().Bytes;
+        }
+
+        private void ClearArtworkCache()
+        {
+            viewportArtwork.Clear();
+            artworkQueue.Clear();
+            queuedArtwork.Clear();
+            recentArtwork.Clear();
+            cachedBytes = 0;
+        }
+
+        private int CoverBound(Game game)
+        {
+            double pixels = (ExperimentalLayout ? 720 : Math.Max(256, tilePixels)) * (game.ArtworkPlacement?.Zoom ?? 1);
+            return pixels <= 256 ? 256 : pixels <= 384 ? 384 : pixels <= 512 ? 512 : pixels <= 768 ? 768 : 1280;
+        }
+
+        private bool IsCurrentGame(Game game) =>
+            libraryById.TryGetValue(game.Id, out var current) && ReferenceEquals(game, current);
+
         private async void WarmArtwork()
         {
-            while (!libraryClosed && (keepLibraryWarm || libraryVisible) && artworkQueue.Count > 0)
+            while (!libraryClosed && (keepLibraryWarm || libraryVisible) && (viewportArtwork.Count > 0 || artworkQueue.Count > 0))
             {
-                var game = artworkQueue.Dequeue();
-                if (!Games.Contains(game)) { queuedArtwork.Remove(game); continue; }
-                await game.LoadArtworkInBackground();
-                queuedArtwork.Remove(game);
-                if (libraryClosed) break;
-                if (!game.HasArtwork && (keepLibraryWarm || libraryVisible) && queuedArtwork.Add(game)) artworkQueue.Enqueue(game);
+                bool inView = viewportArtwork.Count > 0;
+                var game = inView ? viewportArtwork.Dequeue() : artworkQueue.Dequeue();
+                if (!inView) queuedArtwork.Remove(game);
+                if (!IsCurrentGame(game)) continue;
+                int bound = CoverBound(game);
+                if (!game.NeedsArtwork(bound)) continue;
+                var image = await game.LoadArtworkInBackground(bound);
+                if (libraryClosed || !(keepLibraryWarm || libraryVisible)) break;
+                if (!IsCurrentGame(game)) continue;
+                if (image == null) { RequestArtwork(game); continue; }
+                RememberArtwork(image);
                 QueueMissingSteamArtwork(game);
                 if (CanShowAutomaticArtwork && ReferenceEquals(artworkHoverTile?.DataContext, game))
                 {
@@ -151,10 +193,12 @@ namespace GameShelf
             while (!libraryClosed && libraryVisible && missingSteamArtwork.Count > 0)
             {
                 var game = missingSteamArtwork.Dequeue();
-                if (!Games.Contains(game) || !game.NeedsSteamArtwork) continue;
+                if (!IsCurrentGame(game) || !game.NeedsSteamArtwork) continue;
                 var image = await SteamLibrary.FindMissingArtwork(game.SteamId, catalog.ArtworkCacheDirectory);
                 if (libraryClosed) break;
-                if (Games.Contains(game)) game.ApplyMissingSteamArtwork(image);
+                if (!IsCurrentGame(game) || !game.NeedsSteamArtwork) continue;
+                game.ApplyMissingSteamArtwork(image);
+                RememberArtwork(image);
                 if (CanShowAutomaticArtwork && ReferenceEquals(artworkHoverTile?.DataContext, game))
                     HoverBackdrop.ShowArtwork(game.Artwork, preferences.Appearance.Motion, preferences.Appearance.ArtworkOpacity);
                 else if (ReferenceEquals(idleArtworkGame, game) && !idleArtworkTimer.IsEnabled && CanShowIdleArtwork)
@@ -189,8 +233,11 @@ namespace GameShelf
                 if (customCornerArtwork == null) LoadCustomCornerArtwork();
                 else HoverBackdrop.ShowArtwork(customCornerArtwork, 0, 1);
                 if (libraryNeedsRender) RenderLibrary();
-                else RefreshIdleArtwork();
-                foreach (var game in Games) QueueMissingSteamArtwork(game);
+                else
+                {
+                    RefreshIdleArtwork();
+                    foreach (var game in Games) QueueMissingSteamArtwork(game);
+                }
                 if (IsCinematic) { LibraryScroll.ScrollToHorizontalOffset(hiddenLibraryOffset); PinnedScroll.ScrollToHorizontalOffset(hiddenPinnedOffset); }
                 else { LibraryScroll.ScrollToVerticalOffset(hiddenLibraryOffset); PinnedScroll.ScrollToVerticalOffset(hiddenPinnedOffset); }
                 QueueWhatsNew();
@@ -213,15 +260,20 @@ namespace GameShelf
             ClearTiles();
             ClearModdedInstanceTile();
             Pinned.Children.Clear();
-            artworkQueue.Clear();
-            queuedArtwork.Clear();
-            foreach (Game game in Games) game.ReleaseArtwork();
+            ClearArtworkCache();
+            foreach (Game game in Games)
+            {
+                game.RequestArtwork = null;
+                game.ReleaseArtwork();
+            }
             AppAppearance.SetWallpaper(preferences.Appearance, false);
             trayArtworkCleanup.Start();
         }
 
         private void ClearTiles()
         {
+            firstTile = -1;
+            viewportArtwork.Clear();
             Covers.Children.Clear();
             tiles.Clear();
             visible.Clear();
@@ -229,15 +281,21 @@ namespace GameShelf
             easterEggTile = null;
         }
 
-        private void RenderArrangement(Dictionary<string, Game> all)
+        private void RenderArrangement(Dictionary<string, Game> all, bool reuseTiles = false)
         {
             string[] terms = GameSearch.Tokens(SearchBox.Text);
             string source = Sources[Math.Max(0, SourcePicker.SelectedIndex)];
             var group = ActiveGroup;
             var scope = group == null ? all.Values : group.Apps.Select(id => all[id]);
-            var matching = new HashSet<string>(scope.Where(game => (source == null || game.Source == source) && game.Matches(terms))
-                .Select(game => game.Id));
-            ClearTiles();
+            var matching = new HashSet<string>();
+            foreach (var game in scope)
+                if ((source == null || game.Source == source) && (terms.Length == 0 || game.Matches(terms)))
+                    matching.Add(game.Id);
+            // Only search and playtime sorting keep the same controls, layout and handlers.
+            reuseTiles = reuseTiles && group == null && preferences.Sort != 2 && !ExperimentalLayout &&
+                !massEditMode && Covers.Children.Count == visible.Count && easterEggTile == null;
+            if (reuseTiles) RetainMatchingTiles(matching);
+            else ClearTiles();
             if (!ExperimentalLayout && group == null && all.Count > 0) AddModdedInstanceTile();
             else ClearModdedInstanceTile();
             int shown = matching.Count;
@@ -271,9 +329,14 @@ namespace GameShelf
             }
             else
             {
-                var ordered = preferences.Sort == 1 ? Games.OrderByDescending(game => game.PlayTicks).ThenByDescending(game => game.Launches)
-                    : Games.OrderByDescending(game => game.Launches).ThenByDescending(game => game.PlayTicks);
-                foreach (var game in ordered.Where(game => matching.Contains(game.Id))) AddTile(game);
+                var matches = matching.Count == all.Count ? Games : Games.Where(game => matching.Contains(game.Id));
+                var ordered = preferences.Sort == 1 ? matches.OrderByDescending(game => game.PlayTicks).ThenByDescending(game => game.Launches)
+                    : matches.OrderByDescending(game => game.Launches).ThenByDescending(game => game.PlayTicks);
+                foreach (var game in ordered)
+                {
+                    if (reuseTiles && tiles.TryGetValue(game.Id, out var tile)) PlaceTile(game.Id, tile);
+                    else AddTile(game);
+                }
             }
             bool hasEasterEgg = preferences.EasterEgg == EasterEggState.Armed || fadingEasterEggTile != null;
             bool showEasterEgg = hasEasterEgg && group == null && source == null && terms.Length == 0;
@@ -304,7 +367,8 @@ namespace GameShelf
                 : "Right-click an app to open its options.";
             SearchHint.Text = group == null ? "Search apps" : "Search this group";
             SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            ResizeLibrary();
+            if (reuseTiles) ResizeTiles();
+            else ResizeLibrary();
             RefreshIdleArtwork();
             RefreshLayoutDetails(force: true);
         }
@@ -408,9 +472,7 @@ namespace GameShelf
                 RegisterDragTarget(button, app.Id);
                 AttachGameHover(button, app);
                 AttachOptions(button, () => AppOptions(app));
-                var launchDescription = new System.Windows.Data.Binding("AccessibleName");
-                button.SetBinding(ToolTipProperty, launchDescription);
-                button.SetBinding(AutomationProperties.NameProperty, launchDescription);
+                button.SetBinding(AutomationProperties.NameProperty, new System.Windows.Data.Binding(nameof(Game.AccessibleName)));
                 ApplyHealthMark(button);
                 Pinned.Children.Add(button);
             }
@@ -444,7 +506,6 @@ namespace GameShelf
                 Style = (Style)FindResource(IsWorkshop ? "WorkshopRowButton" : IsCinematic ? "CinematicPosterButton" : AppAppearance.Card(appearance.Layout)), Tag = AppAppearance.LayoutTag(appearance.Layout) };
             if (IsEditorial && appearance.Layout == 1) button.Tag = "Editorial";
             else if (IsPlayground && appearance.Layout == 0) button.Tag = "Playground";
-            button.SetBinding(ToolTipProperty, new System.Windows.Data.Binding("AccessibleName"));
             if (IsWorkshop || IsCinematic)
             {
                 button.Click += WorkshopRowClick;
@@ -586,14 +647,42 @@ namespace GameShelf
             RegisterTile(group.Id, button);
         }
 
+        private void RetainMatchingTiles(HashSet<string> matching)
+        {
+            firstTile = -1;
+            viewportArtwork.Clear();
+            // Remove runs from the end so earlier indices stay valid and surviving templates stay loaded.
+            for (int i = visibleIds.Count - 1; i >= 0;)
+            {
+                if (matching.Contains(visibleIds[i])) { i--; continue; }
+                int end = i;
+                do { tiles.Remove(visibleIds[i--]); }
+                while (i >= 0 && !matching.Contains(visibleIds[i]));
+                Covers.Children.RemoveRange(i + 1, end - i);
+            }
+            visible.Clear();
+            visibleIds.Clear();
+        }
+
+        private void PlaceTile(string id, Button tile)
+        {
+            int index = visible.Count;
+            if (index == Covers.Children.Count) Covers.Children.Add(tile);
+            else if (Covers.Children[index] != tile)
+            {
+                if (tile.Parent == Covers) Covers.Children.Remove(tile);
+                Covers.Children.Insert(index, tile);
+            }
+            visible.Add(tile);
+            visibleIds.Add(id);
+        }
+
         private void RegisterTile(string id, Button tile)
         {
             tile.Margin = new Thickness(0, 0, IsWorkshop ? 0 : preferences.Appearance.Gap, preferences.Appearance.Gap);
             tile.RenderTransform = new TranslateTransform();
             tiles.Add(id, tile);
-            visible.Add(tile);
-            visibleIds.Add(id);
-            Covers.Children.Add(tile);
+            PlaceTile(id, tile);
             ApplyHealthMark(tile);
             RegisterDragTarget(tile, id);
         }
@@ -802,20 +891,87 @@ namespace GameShelf
             double rowWidth = Math.Min(width, columns * (tileWidth + spacing));
             bool wideFirst = IsEditorial && preferences.Sort != 2 && ActiveGroup == null && columns >= 3 && visible.Count >= 3;
             double firstWidth = wideFirst ? tileWidth * 2 + spacing : tileWidth;
+            if (firstTile >= 0 && !ExperimentalLayout && visible.Count > 0 && rowColumns == columns &&
+                visible[0].Width == tileWidth && visible[0].Height == tileHeight && Covers.Width == rowWidth)
+            {
+                UpdateTileViewport();
+                return;
+            }
             if (tileDrag != null && visible.Count > 0 &&
                 (visible[0].Width != firstWidth || visible[0].Height != tileHeight || Covers.Width != rowWidth)) EndTileDrag(false);
             Covers.HorizontalAlignment = HorizontalAlignment.Center;
             Covers.Width = rowWidth;
             for (int i = 0; i < visible.Count; i++)
             {
-                visible[i].Width = i == 0 ? firstWidth : tileWidth;
-                visible[i].Height = tileHeight;
+                var tile = visible[i];
+                double targetWidth = i == 0 ? firstWidth : tileWidth;
+                if (tile.Width != targetWidth) tile.Width = targetWidth;
+                if (tile.Height != tileHeight) tile.Height = tileHeight;
             }
             if (easterEggTile != null)
             {
                 easterEggTile.Width = tileWidth;
                 easterEggTile.Height = tileHeight;
             }
+            rowColumns = columns;
+            rowHeight = tileHeight + appearance.Gap;
+            UpdateTileViewport();
+        }
+
+        // Leave the buttons in the WrapPanel for focus, hit testing, drag slots and scroll extent.
+        // Their expensive visual trees and artwork bindings exist only near the viewport.
+        private void UpdateTileViewport()
+        {
+            if (ExperimentalLayout || massEditMode || rowColumns == 0 || rowHeight <= 0 || visible.Count == 0) return;
+            int count = visible.Count;
+            double top = Math.Max(0, LibraryScroll.VerticalOffset - Covers.Margin.Top);
+            double height = LibraryScroll.ViewportHeight > 0 ? LibraryScroll.ViewportHeight : Math.Max(600, Height);
+            int first = Math.Max(0, ((int)(top / rowHeight) - 1) * rowColumns);
+            int end = Math.Min(count, ((int)Math.Ceiling((top + height) / rowHeight) + 1) * rowColumns);
+            // After layout, use real row boundaries to avoid cumulative DPI rounding errors.
+            if (Covers.IsArrangeValid && Covers.ActualHeight > 0)
+            {
+                first = FirstRowAfter(top - rowHeight);
+                end = FirstRowAfter(top + height + 2 * rowHeight);
+            }
+            first = Math.Min(first, end);
+            int pixels = (int)Math.Ceiling(Math.Max(visible[0].Width, visible[0].Height) *
+                (interfaceScale > 0 ? interfaceScale : 1) * VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            if (first == firstTile && end == lastTile && pixels == tilePixels) return;
+            tilePixels = pixels;
+            int oldFirst = firstTile < 0 ? 0 : firstTile;
+            int oldEnd = firstTile < 0 ? count : lastTile;
+            for (int i = oldFirst; i < oldEnd; i++)
+            {
+                if (i >= first && i < end) continue;
+                var tile = visible[i];
+                if (tile == tileDrag?.Source || tile.Template == null) continue;
+                TileHover.ReleaseVisuals(tile);
+                tile.Template = null;
+            }
+            firstTile = first;
+            lastTile = end;
+            viewportArtwork.Clear();
+            for (int i = first; i < end; i++)
+            {
+                var tile = visible[i];
+                if (tile.ReadLocalValue(Control.TemplateProperty) == null) tile.ClearValue(Control.TemplateProperty);
+                if (tile.DataContext is Game game && game.NeedsArtwork(CoverBound(game)))
+                    viewportArtwork.Enqueue(game);
+            }
+            StartArtworkWorker();
+        }
+
+        private int FirstRowAfter(double y)
+        {
+            int low = 0, high = visible.Count;
+            while (low < high)
+            {
+                int mid = low + (high - low) / 2;
+                if (LayoutInformation.GetLayoutSlot(visible[mid]).Bottom <= y) low = mid + 1;
+                else high = mid;
+            }
+            return low;
         }
     }
 }

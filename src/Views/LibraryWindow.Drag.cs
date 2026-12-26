@@ -645,6 +645,8 @@ namespace GameShelf
             if (Mouse.Captured == this) ReleaseMouseCapture();
             drag.Source.Opacity = 1;
             TileHover.SetDragging(drag.Source, false);
+            firstTile = -1;
+            UpdateTileViewport();
 
             DropPosition target = drop ? drag.Destination : null;
             ProjectPins(drag.Pins, null, target?.Kind != DropKind.Pin);
@@ -697,6 +699,8 @@ namespace GameShelf
             visible.Insert(to, drag.Source);
             visibleIds.RemoveAt(from);
             visibleIds.Insert(to, drag.Id);
+            firstTile = -1;
+            UpdateTileViewport();
             RefreshIdleArtwork();
         }
 

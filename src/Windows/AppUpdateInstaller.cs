@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Security.AccessControl;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -19,7 +20,7 @@ namespace GameShelf
         private const string StagePrefix = "AppDex-update-";
         private const string AccessDeniedMarker = "ACCESS_DENIED";
         private const string RepositoryUrl = "https://github.com/spangblop/AppDex";
-        internal const string AccessDeniedHelp = "Windows denied access while updating AppDex. Close AppDex and relaunch it as administrator to retry the automatic update. To update manually, download the Windows ZIP from the AppDex repository.";
+        internal const string AccessDeniedHelp = "Windows denied access to the update. Close AppDex and move it to a folder you can write to, then try again. You can also download the Windows ZIP from the AppDex repository.";
         private const string Helper = "Updater.exe", Candidate = "Next.exe", Backup = "Previous.exe",
             Archive = "Update.zip", Proceed = "Install", Done = "Complete", Failure = "Failure.txt";
         private static string CurrentExecutable => typeof(AppUpdateInstaller).Assembly.Location;
@@ -133,7 +134,7 @@ namespace GameShelf
                         !CanInstallVersion(AppUpdates.ExecutableVersion(candidate), approvedVersion) ||
                         !string.Equals(AppUpdates.FileHash(candidate), args[4], StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("The updater couldn't verify the running AppDex or the downloaded executable.");
-                    using (var ready = EventWaitHandle.OpenExisting(ReadyName(id))) ready.Set();
+                    using (var ready = EventWaitHandle.OpenExisting(ReadyName(id), EventWaitHandleRights.Modify)) ready.Set();
                     if (!parent.WaitForExit(30000)) return true;
                     parentExited = true;
                     if (coordinator != null && !coordinator.WaitForExit(10000))

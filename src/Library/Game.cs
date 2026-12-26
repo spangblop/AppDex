@@ -26,15 +26,31 @@ namespace GameShelf
         public bool IsWebsite => Settings.WebUrl != null;
         public string SourceStatus { get { return IsOpening ? (openingProvider ?? Source) + (WaitingForMinecraft ? " · Loading" : " · Opening") : Playing ? Source + " · Playing" :
             IsInstalled == false ? "Not installed" : Source; } }
-        public uint SteamId { get { uint id; return defaultTarget != null && defaultTarget.StartsWith("steam://", StringComparison.Ordinal) &&
-            uint.TryParse(defaultTarget.Split('/').Last(), out id) ? id : 0; } }
+        public uint SteamId { get; }
         public bool Custom { get; private set; }
         public GameSettings Settings { get; private set; }
-        public ImageSource DefaultArtwork => defaultArtwork ?? (defaultArtwork = LoadDefaultArtwork());
-        public ImageSource Artwork => artwork ?? (preloadArtwork ? null : artwork = loadPicture?.Invoke() ?? DefaultArtwork);
+        public ImageSource DefaultArtwork => (loadPicture == null ? CachedArtwork : null) ?? LoadDefaultArtwork(760);
+        public ImageSource Artwork
+        {
+            get
+            {
+                var image = CachedArtwork;
+                if (image != null) return image;
+                if (RequestArtwork != null)
+                {
+                    RequestArtwork(this);
+                    return null;
+                }
+                // Standalone panels can also be used without a library window.
+                image = loadPicture?.Invoke(1280) ?? DefaultArtwork;
+                artwork = new WeakReference<ImageSource>(image);
+                return image;
+            }
+        }
         public ArtworkPlacement? ArtworkPlacement => Settings.ArtworkPlacement;
-        internal bool HasArtwork => artwork != null;
-        internal bool NeedsSteamArtwork => SteamId != 0 && Settings.Picture == null && ReferenceEquals(artwork, fallbackArtwork.Value);
+        internal bool HasArtwork => CachedArtwork != null;
+        internal bool NeedsSteamArtwork => SteamId != 0 && Settings.Picture == null && fallbackArtwork.IsValueCreated &&
+            ReferenceEquals(CachedArtwork, fallbackArtwork.Value);
         public long Launches { get; private set; }
         public long PlayTicks { get; private set; }
         public string PlaytimeText => FormatPlaytime(PlayTicks);
@@ -82,33 +98,52 @@ namespace GameShelf
             }
         }
         public string OpeningInstance => openingInstance;
-        internal bool HasManagedMinecraftProfiles => Settings.LaunchProfiles.Any(profile =>
-            profile.CurseForgeProfileDirectory != null || profile.ModrinthProfileDirectory != null);
+        internal bool HasManagedMinecraftProfiles => Settings.Profiles?.Exists(profile =>
+            profile.CurseForgeProfileDirectory != null || profile.ModrinthProfileDirectory != null) == true;
         public string LiveSession { get; private set; }
         internal bool HasVanillaLaunch => !HasManagedMinecraftProfiles ||
             !(ModrinthProfiles.IsLauncherExecutable(Settings.Executable) || string.Equals(Path.GetFileNameWithoutExtension(Settings.Executable), "CurseForge", StringComparison.OrdinalIgnoreCase));
-        public string ActiveInstanceName => Playing && currentSessionInstance != null && Settings.LaunchProfiles.Any() ? currentSessionInstance :
-            Settings.LaunchProfiles.FirstOrDefault(profile => profile.InstanceId == preferredInstanceId)?.Name ??
-            (Settings.LaunchProfiles.Any() ? HasVanillaLaunch ? "Vanilla" : Settings.LaunchProfiles.First().Name : null);
+        public string ActiveInstanceName
+        {
+            get
+            {
+                var profiles = Settings.Profiles;
+                if (profiles == null || profiles.Count == 0) return null;
+                if (Playing && currentSessionInstance != null) return currentSessionInstance;
+                var preferred = profiles.Find(profile => profile.InstanceId == preferredInstanceId);
+                return preferred?.Name ?? (HasVanillaLaunch ? "Vanilla" : profiles[0].Name);
+            }
+        }
         private string preferredInstanceId;
         private string currentSessionInstance;
+        private long lastPlayedTicks;
         private string expectedSessionProfile;
         private DateTime expectedProfileUntil;
         internal string RequestedSessionProfile => expectedProfileUntil >= DateTime.UtcNow ? expectedSessionProfile : null;
         public bool? IsInstalled { get; private set; }
         public string Statistics { get; private set; }
         public string PlatformStatus { get; private set; }
-        public string AccessibleName { get { return IsOpening ? "Cancel launch of " + Name :
-            IsInstalled == false && !Playing ? Name + ", not installed" :
-            "Play " + Name + (ActiveInstanceName == null ? "" : " (" + ActiveInstanceName + ")"); } }
+        public string AccessibleName
+        {
+            get
+            {
+                if (IsOpening) return "Cancel launch of " + Name;
+                if (IsInstalled == false && !Playing) return Name + ", not installed";
+                string instance = ActiveInstanceName;
+                return "Play " + Name + (instance == null ? "" : " (" + instance + ")");
+            }
+        }
         public string EditName { get { return "Edit " + Name; } }
         public event PropertyChangedEventHandler PropertyChanged;
         private readonly string defaultTarget;
         private readonly string aliases;
-        private readonly Func<ImageSource> loadDefaultArtwork;
-        private Func<ImageSource> loadPicture;
-        private ImageSource artwork, defaultArtwork;
-        private bool preloadArtwork;
+        private readonly Func<int, ImageSource> loadDefaultArtwork;
+        private Func<int, ImageSource> loadPicture;
+        // Controls own displayed images. Only the window's bounded cache keeps unused covers alive.
+        internal Action<Game> RequestArtwork;
+        private WeakReference<ImageSource> artwork;
+        private ImageSource CachedArtwork => artwork != null && artwork.TryGetTarget(out var image) ? image : null;
+        private int artworkBound;
         private int artworkRevision;
         private static readonly Lazy<ImageSource> fallbackArtwork = new Lazy<ImageSource>(() =>
         {
@@ -118,23 +153,26 @@ namespace GameShelf
         });
         private string[] searchWords;
 
-        private Game(string name, string platform, string target, string art, string aliases = "", bool custom = false, Func<ImageSource> steamCover = null)
+        private Game(string name, string platform, string target, string art, string aliases = "", bool custom = false, Func<int, ImageSource> steamCover = null)
         {
             Id = art;
             Platform = platform;
             defaultTarget = target;
+            if (target != null && target.StartsWith("steam://", StringComparison.Ordinal) &&
+                uint.TryParse(target.Substring(target.LastIndexOf('/') + 1), out uint steamId))
+                SteamId = steamId;
             Custom = custom;
             this.aliases = custom ? "" : name + " " + aliases;
             Settings = new GameSettings { Id = Id, Name = name, Executable = custom ? target : null, Arguments = "" };
-            UpdateSearchWords();
             UpdateStatistics(0, 0, false);
             loadDefaultArtwork = steamCover;
             if (steamCover == null && !custom && !art.StartsWith("steam-", StringComparison.Ordinal) && !art.StartsWith("epic-", StringComparison.Ordinal))
-                loadDefaultArtwork = () =>
+                loadDefaultArtwork = bound =>
                 {
                     var image = new BitmapImage();
                     image.BeginInit();
                     image.CacheOption = BitmapCacheOption.OnLoad;
+                    if (bound < 760) image.DecodePixelWidth = bound;
                     image.UriSource = new Uri("pack://application:,,,/AppDex;component/Assets/" + art + ".jpg");
                     image.EndInit();
                     return image;
@@ -164,12 +202,12 @@ namespace GameShelf
         {
             uint id = settings.SteamAppId;
             return new Game(settings.Name, "STEAM", "steam://rungameid/" + settings.SteamAppId,
-                settings.Id, steamCover: () => SteamLibrary.Artwork(root, id, artworkCache));
+                settings.Id, steamCover: bound => SteamLibrary.Artwork(root, id, artworkCache, bound));
         }
 
-        private ImageSource LoadDefaultArtwork()
+        private ImageSource LoadDefaultArtwork(int bound)
         {
-            var picture = loadDefaultArtwork?.Invoke();
+            var picture = loadDefaultArtwork?.Invoke(bound);
             if (picture == null && SteamId == 0 && !IsWebsite)
             {
                 foreach (var profile in Settings.LaunchProfiles)
@@ -177,7 +215,7 @@ namespace GameShelf
                     try
                     {
                         var path = CurseForgeProfiles.InstanceArtwork(profile);
-                        if (File.Exists(path)) { picture = GameCatalog.ReadSizedPicture(path, 480); break; }
+                        if (File.Exists(path)) { picture = GameCatalog.ReadSizedPicture(path, bound); break; }
                     }
                     catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is NotSupportedException || error is FormatException || error is ArgumentException) { }
                 }
@@ -212,38 +250,39 @@ namespace GameShelf
         internal void ApplyMissingSteamArtwork(ImageSource image)
         {
             if (image == null || !NeedsSteamArtwork) return;
-            defaultArtwork = artwork = image;
+            artworkRevision++;
+            artworkBound = 720;
+            artwork = new WeakReference<ImageSource>(image);
             Changed(nameof(Artwork));
         }
 
-        internal void UseArtworkPreload() => preloadArtwork = true;
+        internal bool NeedsArtwork(int bound) => artworkBound < bound || !HasArtwork;
 
-        internal async Task LoadArtworkInBackground()
+        internal async Task<ImageSource> LoadArtworkInBackground(int bound)
         {
-            if (artwork != null) return;
             var picture = loadPicture;
-            var fallback = defaultArtwork;
             int revision = artworkRevision;
             var image = await Task.Run(() =>
             {
-                try { return picture?.Invoke() ?? fallback ?? LoadDefaultArtwork(); }
+                try { return picture?.Invoke(bound) ?? LoadDefaultArtwork(bound); }
                 catch (Exception error) when (error is IOException || error is UnauthorizedAccessException ||
-                    error is NotSupportedException || error is FileFormatException)
+                    error is NotSupportedException || error is FormatException || error is ArgumentException)
                 {
                     return fallbackArtwork.Value;
                 }
             });
-            if (revision != artworkRevision) return;
-            artwork = image;
-            if (picture == null) defaultArtwork = image;
+            if (revision != artworkRevision) return null;
+            artwork = new WeakReference<ImageSource>(image);
+            artworkBound = bound;
             Changed(nameof(Artwork));
+            return image;
         }
 
         internal void ReleaseArtwork()
         {
             artworkRevision++;
             artwork = null;
-            defaultArtwork = null;
+            artworkBound = 0;
         }
 
         internal static Game EpicGame(GameSettings settings)
@@ -270,20 +309,21 @@ namespace GameShelf
             return new DrawingImage(group);
         }
 
-        internal void Apply(GameSettings settings, Func<ImageSource> picture)
+        internal void Apply(GameSettings settings, Func<int, ImageSource> picture)
         {
+            bool searchChanged = Settings.Name != settings.Name || Settings.Aliases != settings.Aliases;
+            bool defaultChanged = SteamId == 0 && (Settings.Executable != settings.Executable || Settings.Profiles != settings.Profiles);
+            bool pictureChanged = Settings.Picture != settings.Picture || settings.Picture == null && defaultChanged;
             Settings = settings;
-            UpdateSearchWords();
+            if (searchChanged) searchWords = null;
             loadPicture = picture;
-            artworkRevision++;
-            artwork = null;
-            defaultArtwork = null;
+            if (pictureChanged) ReleaseArtwork();
             Changed("Name");
             Changed(nameof(ActiveInstanceName));
             Changed("AccessibleName");
             Changed("EditName");
             Changed("Target");
-            Changed("Artwork");
+            if (pictureChanged) Changed("Artwork");
             Changed(nameof(ArtworkPlacement));
         }
 
@@ -291,7 +331,7 @@ namespace GameShelf
         {
             Game Steam(string name, string platform, uint id, string key, string aliases = "") =>
                 new Game(name, platform, "steam://rungameid/" + id, key, aliases,
-                    steamCover: () => SteamLibrary.Artwork(steamRoot ?? SteamLibrary.Locate(), id, artworkCache));
+                    steamCover: bound => SteamLibrary.Artwork(steamRoot ?? SteamLibrary.Locate(), id, artworkCache, bound));
             return new[] {
                 Steam("Apex Legends", "STEAM", 1172470, "apex"),
                 Steam("Wuthering Waves", "STEAM", 3513350, "waves", "WuWa"),
@@ -306,7 +346,12 @@ namespace GameShelf
             return SearchScore(terms) >= 0;
         }
 
-        internal int SearchScore(string[] terms) => GameSearch.Score(terms, searchWords);
+        internal int SearchScore(string[] terms)
+        {
+            if (terms.Length == 0) return 0;
+            if (searchWords == null) UpdateSearchWords();
+            return GameSearch.Score(terms, searchWords);
+        }
 
         private void UpdateSearchWords()
         {
@@ -386,8 +431,11 @@ namespace GameShelf
         {
             if (active) suppressManagedRuntimeLoading = false;
             bool launchCountChanged = Launches != launches;
+            bool updateSummary = Statistics == null || launchCountChanged || (ticks == 0) != (PlayTicks == 0) ||
+                ticks / TimeSpan.TicksPerMinute != PlayTicks / TimeSpan.TicksPerMinute;
             Launches = launches;
             PlayTicks = ticks;
+            if (!updateSummary && Playing == active) return;
             if (Playing != active)
             {
                 Playing = active;
@@ -413,10 +461,16 @@ namespace GameShelf
                 Changed(nameof(ActiveInstanceName));
                 Changed(nameof(AccessibleName));
             }
-            string date = activity?.LastPlayed > 0 ? new DateTime(activity.LastPlayed, DateTimeKind.Utc).ToLocalTime().ToString("MMM d, yyyy") : "—";
-            if (LastPlayedText != date) { LastPlayedText = date; Changed(nameof(LastPlayedText)); }
-            string time = activity?.LastPlayed > 0 ? new DateTime(activity.LastPlayed, DateTimeKind.Utc).ToLocalTime().ToString("t") : "";
-            if (LastPlayedTime != time) { LastPlayedTime = time; Changed(nameof(LastPlayedTime)); }
+            long lastPlayed = activity?.LastPlayed ?? 0;
+            if (lastPlayedTicks != lastPlayed)
+            {
+                lastPlayedTicks = lastPlayed;
+                var local = new DateTime(lastPlayed, DateTimeKind.Utc).ToLocalTime();
+                string date = lastPlayed > 0 ? local.ToString("MMM d, yyyy") : "—";
+                if (LastPlayedText != date) { LastPlayedText = date; Changed(nameof(LastPlayedText)); }
+                string time = lastPlayed > 0 ? local.ToString("t") : "";
+                if (LastPlayedTime != time) { LastPlayedTime = time; Changed(nameof(LastPlayedTime)); }
+            }
             string text = "";
             if (activity?.Current != null)
             {

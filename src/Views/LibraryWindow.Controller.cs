@@ -67,23 +67,28 @@ namespace GameShelf
         private bool MoveBetweenCards(FocusNavigationDirection direction)
         {
             var cards = new[] { moddedInstanceAddButton }.Concat(moddedProviderCards.Select(card => card.Button)).Concat(Covers.Children.OfType<Button>()).Concat(Pinned.Children.OfType<Button>())
-                .Where(button => button != null && button.IsVisible && button.IsEnabled && button.IsHitTestVisible).ToArray();
+                .Where(button => button != null && button.IsVisible && button.IsEnabled && button.IsHitTestVisible);
             var current = cards.FirstOrDefault(button => button.IsKeyboardFocusWithin);
             if (current == null) return false;
             bool horizontal = direction == FocusNavigationDirection.Left || direction == FocusNavigationDirection.Right;
             int sign = direction == FocusNavigationDirection.Left || direction == FocusNavigationDirection.Up ? -1 : 1;
             Point origin = CardCenter(current);
-            var next = cards.Where(button => button != current).Select(button =>
+            Button next = null;
+            double closest = double.PositiveInfinity;
+            foreach (var button in cards)
             {
+                if (button == current) continue;
                 Vector offset = CardCenter(button) - origin;
-                return new { Card = button, Along = sign * (horizontal ? offset.X : offset.Y),
-                    Across = Math.Abs(horizontal ? offset.Y : offset.X) };
-            }).Where(candidate => candidate.Along > 8)
-              .OrderBy(candidate => candidate.Along + candidate.Across * 2)
-              .FirstOrDefault();
+                double along = sign * (horizontal ? offset.X : offset.Y);
+                if (along <= 8) continue;
+                double distance = along + 2 * Math.Abs(horizontal ? offset.Y : offset.X);
+                if (distance >= closest) continue;
+                closest = distance;
+                next = button;
+            }
             if (next == null) return false;
-            next.Card.Focus();
-            next.Card.BringIntoView();
+            next.Focus();
+            next.BringIntoView();
             return true;
         }
 

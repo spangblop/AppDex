@@ -10,7 +10,10 @@ namespace GameShelf
 
     internal sealed class ControllerInput : IDisposable
     {
-        private readonly DispatcherTimer timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(32) };
+        private static readonly TimeSpan Connected = TimeSpan.FromMilliseconds(32);
+        private static readonly TimeSpan Disconnected = TimeSpan.FromMilliseconds(500);
+        private readonly DispatcherTimer timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = Connected };
+        private readonly Application application = Application.Current;
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly Func<Window> foreground;
         private readonly Action<Window, ControllerCommand> dispatch;
@@ -23,7 +26,21 @@ namespace GameShelf
             this.foreground = foreground;
             this.dispatch = dispatch;
             timer.Tick += Poll;
+            application.Activated += Resume;
+            application.Deactivated += Pause;
+            if (foreground() != null) timer.Start();
+        }
+
+        private void Resume(object sender, EventArgs e)
+        {
+            timer.Interval = Connected;
             timer.Start();
+        }
+
+        private void Pause(object sender, EventArgs e)
+        {
+            active = null;
+            timer.Stop();
         }
 
         internal static int ButtonMask(int buttons, int x, int y)
@@ -74,31 +91,37 @@ namespace GameShelf
         };
 
         private uint controller;
-        private long scanAgainAt;
 
         private int ReadButtons()
         {
             try
             {
-                long now = clock.ElapsedMilliseconds;
-                if (now < scanAgainAt) return 0;
                 PollingDiagnostics.Record(PollSource.Controller);
                 if (XInputGetState(controller, out ControllerState state) == 0)
+                {
+                    if (timer.Interval != Connected) timer.Interval = Connected;
                     return ButtonMask(state.Buttons, state.LeftX, state.LeftY);
+                }
                 for (uint slot = 0; slot < 4; slot++)
                 {
                     if (slot == controller || XInputGetState(slot, out state) != 0) continue;
                     controller = slot;
+                    timer.Interval = Connected;
                     return ButtonMask(state.Buttons, state.LeftX, state.LeftY);
                 }
-                scanAgainAt = now + 500;
+                if (timer.Interval != Disconnected) timer.Interval = Disconnected;
             }
             catch (DllNotFoundException) { timer.Stop(); }
             catch (EntryPointNotFoundException) { timer.Stop(); }
             return 0;
         }
 
-        public void Dispose() => timer.Stop();
+        public void Dispose()
+        {
+            timer.Stop();
+            application.Activated -= Resume;
+            application.Deactivated -= Pause;
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         private struct ControllerState

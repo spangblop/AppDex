@@ -79,6 +79,28 @@ namespace GameShelf
             var window = (Window)constructor.Invoke(new[] { null, catalog });
             try
             {
+                string startupFolder = Directory.CreateDirectory(Path.Combine(root, "startup-registration")).FullName;
+                string startupLink = Path.Combine(startupFolder, "AppDex.lnk");
+                var startupType = release.GetType("GameShelf.StartupRegistration", throwOnError: true);
+                var registration = Activator.CreateInstance(startupType, BindingFlags.Instance | BindingFlags.NonPublic,
+                    null, new object[] { startupFolder, Path.GetFullPath(executable) }, null);
+                var initializeStartup = windowType.GetMethod("InitializeStartupPicker", BindingFlags.Instance | BindingFlags.NonPublic);
+                var startupPicker = (ComboBox)window.FindName("StartupPicker");
+                initializeStartup.Invoke(window, new[] { registration });
+                Verify(startupPicker.SelectedIndex == (int)StartupMode.None && !File.Exists(startupLink),
+                    "Fresh profiles require an explicit choice to launch at Windows sign-in");
+
+                startupPicker.SelectedIndex = (int)StartupMode.LaunchInTray;
+                Verify(File.Exists(startupLink), "Users can opt in to launch in the tray at Windows sign-in");
+                initializeStartup.Invoke(window, new[] { registration });
+                Verify(startupPicker.SelectedIndex == (int)StartupMode.LaunchInTray && File.Exists(startupLink),
+                    "Existing startup registrations and tray preference are preserved");
+
+                File.Delete(startupLink);
+                initializeStartup.Invoke(window, new[] { registration });
+                Verify(startupPicker.SelectedIndex == (int)StartupMode.None && !File.Exists(startupLink),
+                    "A startup shortcut removed outside AppDex is not recreated");
+
                 var status = (TextBlock)window.FindName("Status");
                 var toast = (TextBlock)window.FindName("LaunchNoticeText");
                 var syncErrors = (Dictionary<string, string>)windowType.GetField("syncErrors",

@@ -25,7 +25,7 @@ namespace GameShelf
         private readonly Dictionary<string, (DateTime Modified, long Length, DateTime ReadAt, T Value)> entries =
             new Dictionary<string, (DateTime, long, DateTime, T)>(StringComparer.OrdinalIgnoreCase);
 
-        internal T Read(string path, Func<string, T> parse)
+        internal T Read(string path, Func<string, T> parse, Predicate<T> canCache = null)
         {
             var file = new FileInfo(path);
             long length = file.Length;
@@ -37,6 +37,7 @@ namespace GameShelf
                     return cached.Value;
             }
             var value = parse(path);
+            if (canCache != null && !canCache(value)) return value;
             lock (entries)
             {
                 if (entries.Count >= 4096 && !entries.ContainsKey(path)) entries.Clear();
@@ -227,6 +228,8 @@ namespace GameShelf
         }
 
         private static readonly ManifestCache<PreviewCatalog> previewCatalogs = new ManifestCache<PreviewCatalog>();
+        private static readonly ManifestCache<(PreviewInstallation[] Apps, bool Complete)> previewInstallations =
+            new ManifestCache<(PreviewInstallation[], bool)>();
 
         private static T ReadPreviewJson<T>(string line)
         {
@@ -241,19 +244,19 @@ namespace GameShelf
                     new DataContractJsonSerializerSettings { UseSimpleDictionaryFormat = true }).ReadObject(stream);
         }
 
-        internal static List<ImportCandidate> ScanEpicPreview(string folder, out bool complete)
+        private static (PreviewInstallation[] Apps, bool Complete) ReadPreviewInstallations(string file)
         {
-            complete = false;
-            var results = new List<ImportCandidate>();
+            bool complete = false;
             var installations = new Dictionary<string, PreviewInstallation>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                using (var stream = new FileStream(Path.Combine(folder, "installations.jsonl"), FileMode.Open,
+                using (var stream = new FileStream(file, FileMode.Open,
                     FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 using (var reader = new StreamReader(stream, new UTF8Encoding(false, true)))
                 {
                     string header = reader.ReadLine();
-                    if (header == null || ReadPreviewJson<PreviewHeader>(header)?.Version != 1) return results;
+                    if (header == null || ReadPreviewJson<PreviewHeader>(header)?.Version != 1)
+                        return (Array.Empty<PreviewInstallation>(), false);
                     complete = true;
                     string line;
                     while ((line = reader.ReadLine()) != null)
@@ -272,7 +275,22 @@ namespace GameShelf
                 }
             }
             catch (Exception error) when (IsEpicFileError(error)) { complete = false; }
+            return (installations.Values.ToArray(), complete);
+        }
 
+        internal static List<ImportCandidate> ScanEpicPreview(string folder, out bool complete)
+        {
+            var results = new List<ImportCandidate>();
+            PreviewInstallation[] installations;
+            try
+            {
+                var journal = previewInstallations.Read(Path.Combine(folder, "installations.jsonl"),
+                    ReadPreviewInstallations, snapshot => snapshot.Complete);
+                installations = journal.Apps;
+                complete = journal.Complete;
+            }
+            catch (Exception error) when (IsEpicFileError(error)) { complete = false; return results; }
+            if (installations.Length == 0) return results;
             PreviewCatalog catalog = null;
             try
             {
@@ -281,7 +299,7 @@ namespace GameShelf
             catch (Exception error) when (IsEpicFileError(error)) { /* Names are optional when offline. */ }
 
             var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var app in installations.Values)
+            foreach (var app in installations)
             {
                 if (!app.Complete || !string.IsNullOrEmpty(app.Parent) ||
                     !string.Equals(app.Platform, "Windows", StringComparison.OrdinalIgnoreCase) ||

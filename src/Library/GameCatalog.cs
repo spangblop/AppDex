@@ -75,11 +75,12 @@ namespace GameShelf
         internal const string CornerArtworkFileName = "corner-artwork.png";
         internal string CornerArtworkFile => Path.Combine(directory, CornerArtworkFileName);
 
-        public GameCatalog(string directory)
+        public GameCatalog(string directory) : this(directory, LibraryPreferences.Load(Path.Combine(directory, "preferences.json"))) { }
+
+        internal GameCatalog(string directory, LibraryPreferences preferences)
         {
             this.directory = directory;
             var stock = Game.Library(artworkCache: ArtworkCacheDirectory).ToDictionary(game => game.Id);
-            var preferences = LibraryPreferences.Load(PreferencesFile);
             var previous = new HashSet<string>(preferences.Order.Concat(preferences.Pins)
                 .Concat(preferences.Groups.Where(group => group?.Apps != null).SelectMany(group => group.Apps)));
             if (!File.Exists(PreferencesFile))
@@ -192,13 +193,13 @@ namespace GameShelf
 
         private string PicturePath(string name) { return Path.Combine(directory, "Pictures", name); }
 
-        private Func<ImageSource> PictureLoader(string name)
+        private Func<int, ImageSource> PictureLoader(string name)
         {
             if (name == null) return null;
             string path = PicturePath(name);
-            return () =>
+            return bound =>
             {
-                try { return ReadPicture(path); }
+                try { return ReadSizedPicture(path, bound); }
                 catch (Exception error) when (error is IOException || error is UnauthorizedAccessException ||
                     error is NotSupportedException || error is FileFormatException) { return null; }
             };
@@ -223,7 +224,7 @@ namespace GameShelf
             string staging = CornerArtworkFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                using (var output = File.Open(staging, FileMode.CreateNew))
+                using (var output = File.Open(staging, FileMode.CreateNew, FileAccess.Write))
                 {
                     encoder.Save(output);
                     output.Flush(true);
@@ -396,10 +397,18 @@ namespace GameShelf
         internal SteamTitle[] NewSteamTitles(IEnumerable<SteamTitle> titles)
         {
             var appIds = new HashSet<uint>(Games.Where(g => g.SteamId != 0).Select(g => g.SteamId));
-            var executables = ImportedExecutablePaths(Games.Where(g => g.SteamId == 0));
-            return titles.Where(t => t.AppId != 0 && !string.IsNullOrWhiteSpace(t.Name) &&
-                !executables.Any(path => InsideDirectory(path, t.Directory)) && appIds.Add(t.AppId))
-                .OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            HashSet<string> executables = null;
+            var additions = new List<SteamTitle>();
+            foreach (var title in titles)
+            {
+                if (title.AppId == 0 || appIds.Contains(title.AppId) || string.IsNullOrWhiteSpace(title.Name)) continue;
+                if (executables == null) executables = ImportedExecutablePaths(Games.Where(g => g.SteamId == 0));
+                if (HasExecutableIn(executables, title.Directory)) continue;
+                appIds.Add(title.AppId);
+                additions.Add(title);
+            }
+            return additions.Count == 0 ? Array.Empty<SteamTitle>() :
+                additions.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
         }
 
         private static string ImportPath(string value)
@@ -409,15 +418,32 @@ namespace GameShelf
             catch (Exception error) when (error is ArgumentException || error is NotSupportedException || error is IOException) { return null; }
         }
 
-        private static bool InsideDirectory(string path, string directory)
+        private static bool HasExecutableIn(HashSet<string> executables, string directory)
         {
             string root = ImportPath(directory);
-            return path != null && root != null && path.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase);
+            if (root == null) return false;
+            string prefix = root + "\\";
+            foreach (string path in executables)
+                if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
-        private static HashSet<string> ImportedExecutablePaths(IEnumerable<Game> games) => new HashSet<string>(
-            games.SelectMany(game => new[] { game.Settings.Executable }.Concat(game.Settings.LaunchProfiles.Select(profile => profile.Executable)))
-                .Select(ImportPath).Where(path => path != null), StringComparer.OrdinalIgnoreCase);
+        private static HashSet<string> ImportedExecutablePaths(IEnumerable<Game> games)
+        {
+            var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var game in games)
+            {
+                string path = ImportPath(game.Settings.Executable);
+                if (path != null) paths.Add(path);
+                if (game.Settings.Profiles == null) continue;
+                foreach (var profile in game.Settings.Profiles)
+                {
+                    path = ImportPath(profile.Executable);
+                    if (path != null) paths.Add(path);
+                }
+            }
+            return paths;
+        }
 
         internal List<Game> ImportSteam(IEnumerable<SteamTitle> selected, string root)
         {
@@ -449,7 +475,9 @@ namespace GameShelf
         internal bool RepairSteamNames(IEnumerable<SteamTitle> titles)
         {
             if (LoadError != null) return false;
-            var names = titles.GroupBy(title => title.AppId).ToDictionary(group => group.Key, group => group.First());
+            var names = new Dictionary<uint, SteamTitle>();
+            foreach (var title in titles)
+                if (!names.ContainsKey(title.AppId)) names.Add(title.AppId, title);
             var updates = new Dictionary<Game, GameSettings>();
             foreach (var game in Games.Where(game => game.SteamId != 0))
             {
@@ -457,7 +485,8 @@ namespace GameShelf
                 bool repairName = (game.Settings.SteamNameNeedsRefresh || SteamLibrary.IsPlaceholderName(game.Name, game.SteamId)) &&
                     !SteamLibrary.IsPlaceholderName(title.Name, game.SteamId) &&
                     (game.Name != title.Name || game.Settings.SteamNameNeedsRefresh != title.NameNeedsRefresh);
-                string installDirectory = ImportPath(title.Directory);
+                string installDirectory = string.Equals(game.Settings.SteamInstallDirectory, title.Directory, StringComparison.OrdinalIgnoreCase)
+                    ? null : ImportPath(title.Directory);
                 bool repairDirectory = installDirectory != null && !string.Equals(game.Settings.SteamInstallDirectory, installDirectory, StringComparison.OrdinalIgnoreCase);
                 if (!repairName && !repairDirectory) continue;
                 var settings = game.Settings.Copy();
@@ -485,7 +514,6 @@ namespace GameShelf
             }
             var choices = NewSteamTitles(selected);
             if (choices.Length == 0) return additions;
-            var entries = new List<GameSettings>(saved);
             var stockApps = Game.Library(root, ArtworkCacheDirectory).Where(g => g.SteamId != 0).ToDictionary(g => g.SteamId);
             var removed = new HashSet<string>(saved.Where(s => s.Removed && !s.RestoreOnSync).Select(s => s.Id));
             foreach (var title in choices)
@@ -504,11 +532,14 @@ namespace GameShelf
                 var game = stock ?? Game.SteamGame(settings, root, ArtworkCacheDirectory);
                 game.Apply(settings, null);
                 additions.Add(game);
-                entries.RemoveAll(s => s.Id == settings.Id);
-                entries.Add(settings);
             }
             if (additions.Count > 0)
             {
+                var addedIds = new HashSet<string>(additions.Select(game => game.Id));
+                var entries = new List<GameSettings>(saved.Count + additions.Count);
+                foreach (var previous in saved)
+                    if (!addedIds.Contains(previous.Id)) entries.Add(previous);
+                foreach (var game in additions) entries.Add(game.Settings);
                 WriteEntries(entries);
                 Games.AddRange(additions);
             }
@@ -518,16 +549,18 @@ namespace GameShelf
         internal ImportCandidate[] NewApps(IEnumerable<ImportCandidate> candidates, IEnumerable<string> additionalExecutables = null)
         {
             var targets = new HashSet<string>(Games.Select(g => g.Target), StringComparer.OrdinalIgnoreCase);
+            var remaining = candidates.Where(candidate => !targets.Contains(candidate.Target)).ToArray();
+            if (remaining.Length == 0) return Array.Empty<ImportCandidate>();
             var executables = ImportedExecutablePaths(Games);
             if (additionalExecutables != null) executables.UnionWith(additionalExecutables.Select(ImportPath).Where(path => path != null));
-            var steamDirectories = Games.Where(game => game.SteamId != 0).Select(game => game.Settings.SteamInstallDirectory)
-                .Where(path => path != null).ToArray();
-            return candidates.Where(c =>
+            var steamDirectories = Games.Where(game => game.SteamId != 0).Select(game => ImportPath(game.Settings.SteamInstallDirectory))
+                .Where(path => path != null).Select(path => path + "\\").ToArray();
+            return remaining.Where(c =>
                 {
                     string executable = ImportPath(c.Executable);
                     if (executable == null || targets.Contains(c.Target) || executables.Contains(executable)) return false;
-                    if (c.SteamAppId == 0 && steamDirectories.Any(path => InsideDirectory(executable, path))) return false;
-                    if (c.SteamAppId != 0 && executables.Any(path => InsideDirectory(path, c.InstallDirectory))) return false;
+                    if (c.SteamAppId == 0 && steamDirectories.Any(path => executable.StartsWith(path, StringComparison.OrdinalIgnoreCase))) return false;
+                    if (c.SteamAppId != 0 && HasExecutableIn(executables, c.InstallDirectory)) return false;
                     executables.Add(executable);
                     targets.Add(c.Target);
                     return true;
@@ -561,7 +594,7 @@ namespace GameShelf
         {
             if (LoadError != null) throw new InvalidOperationException(LoadError);
             var additions = new List<Game>();
-            choices = choices.ToList();
+            if (!(choices is ICollection<ImportCandidate>)) choices = choices.ToList();
             var moved = automatic ? FindMovedEpicApps(choices) : new Dictionary<Game, GameSettings>();
             var candidates = NewApps(choices, moved.Values.Select(settings => settings.Executable));
             if (candidates.Length == 0 && moved.Count == 0) return additions;
@@ -664,7 +697,7 @@ namespace GameShelf
         {
             if (LoadError != null) throw new InvalidOperationException(LoadError);
             var entries = (game.IsWebsite ? websites : saved).Where(s => s.Id != game.Id).ToList();
-            if (!game.IsWebsite && (game.SteamId != 0 || game.Settings.EpicUri != null || Game.Library().Any(g => g.Id == game.Id)))
+            if (!game.IsWebsite && !game.Custom)
                 entries.Add(new GameSettings { Id = game.Id, Name = game.Name, Removed = true,
                     SteamAppId = game.SteamId, EpicUri = game.Settings.EpicUri });
             WriteEntries(entries, game.IsWebsite);

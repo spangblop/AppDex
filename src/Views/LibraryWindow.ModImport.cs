@@ -83,7 +83,8 @@ namespace GameShelf
         private bool HasReadyThunderstoreProfiles(ThunderstoreGame[] groups, Game target) => groups.Any(group =>
         {
             string executable = group.Executable ?? (target ?? MatchThunderstoreGame(group))?.Settings.Executable;
-            return group.Profiles.Any(profile => ThunderstoreProfiles.Ready(profile.Directory, executable));
+            int version = ThunderstoreProfiles.GameLoaderVersion(executable);
+            return group.Profiles.Any(profile => ThunderstoreProfiles.ReadyForLoader(profile.Directory, version));
         });
 
         private void AddReadyThunderstoreProfiles(ThunderstoreGame[] groups, string steamRoot, Game target, ModImportResult result)

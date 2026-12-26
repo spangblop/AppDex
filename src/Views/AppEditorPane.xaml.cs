@@ -18,7 +18,6 @@ namespace GameShelf
         private readonly GameCatalog catalog;
         private readonly Game editedApp;
         private readonly GameSettings draft;
-        private readonly ImageSource defaultPicture;
         private BitmapSource newPicture;
         private readonly uint steamId;
         private readonly bool website;
@@ -61,8 +60,14 @@ namespace GameShelf
             ExecutableFields.Visibility = !website && (game == null || game.Custom) ? Visibility.Visible : Visibility.Collapsed;
             OpenFolderButton.Visibility = game == null || website ? Visibility.Collapsed : Visibility.Visible;
             OpenProfileFolderButton.Visibility = OpenFolderButton.Visibility;
-            defaultPicture = game == null ? Game.CustomBackdrop() : game.DefaultArtwork;
-            SetPicture(game?.Artwork ?? defaultPicture);
+            if (game == null) SetPicture(Game.CustomBackdrop());
+            else
+            {
+                // Follow the library loader until the user explicitly changes the image.
+                foreach (var preview in new[] { PicturePreview, ArtworkPositionPreview })
+                    preview.SetBinding(ArtworkBorder.ArtworkProperty,
+                        new System.Windows.Data.Binding(nameof(Game.Artwork)) { Source = game, Mode = System.Windows.Data.BindingMode.OneWay });
+            }
             ShowArtworkPlacement(draft.ArtworkPlacement ?? ArtworkPlacement.Default);
             ResetPicture.IsEnabled = draft.Picture != null;
             RemoveAppButton.Visibility = game == null ? Visibility.Collapsed : Visibility.Visible;
@@ -308,35 +313,56 @@ namespace GameShelf
             }
         }
 
-        private void BrowsePicture(object sender, RoutedEventArgs e)
+        private async void BrowsePicture(object sender, RoutedEventArgs e)
         {
             var dialog = new OpenFileDialog { Title = "Choose app picture",
                 Filter = "Pictures (*.png, *.jpg, *.jpeg, *.bmp, *.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
             if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+            int request = ++pictureRequest;
+            string path = dialog.FileName;
+            SaveButton.IsEnabled = false;
             try
             {
-                newPicture = GameCatalog.ReadPicture(dialog.FileName);
-                pictureRequest++;
+                var decoded = await Task.Run(() => GameCatalog.ReadPicture(path));
+                if (!IsLoaded || request != pictureRequest) return;
+                newPicture = decoded;
                 SetPicture(newPicture);
                 ResetPicture.IsEnabled = true;
                 ErrorText.Visibility = Visibility.Collapsed;
             }
-            catch (Exception error) { ShowError("Couldn't open that picture. " + error.Message); }
+            catch (Exception error)
+            {
+                if (IsLoaded && request == pictureRequest) ShowError("Couldn't open that picture. " + error.Message);
+            }
+            finally { if (request == pictureRequest) SaveButton.IsEnabled = true; }
         }
 
-        private void UseDefaultPicture(object sender, RoutedEventArgs e)
+        private async void UseDefaultPicture(object sender, RoutedEventArgs e)
         {
-            pictureRequest++;
-            newPicture = null;
-            draft.Picture = null;
-            SetPicture(defaultPicture);
-            ResetPicture.IsEnabled = false;
+            int request = ++pictureRequest;
+            SaveButton.IsEnabled = false;
+            try
+            {
+                var image = editedApp == null ? Game.CustomBackdrop() : await Task.Run(() => editedApp.DefaultArtwork);
+                if (!IsLoaded || request != pictureRequest) return;
+                newPicture = null;
+                draft.Picture = null;
+                SetPicture(image);
+                ResetPicture.IsEnabled = false;
+                ErrorText.Visibility = Visibility.Collapsed;
+            }
+            catch (Exception error)
+            {
+                if (IsLoaded && request == pictureRequest) ShowError("Couldn't restore the default picture. " + error.Message);
+            }
+            finally { if (request == pictureRequest) SaveButton.IsEnabled = true; }
         }
 
         private async void UpdateSteamPicture(object sender, RoutedEventArgs e)
         {
             int request = ++pictureRequest;
             SteamPicture.IsEnabled = false;
+            SaveButton.IsEnabled = false;
             try
             {
                 var image = await SteamLibrary.RefreshArtwork(steamId);
@@ -350,7 +376,11 @@ namespace GameShelf
             {
                 if (IsLoaded && request == pictureRequest) ShowError(error.Message);
             }
-            finally { SteamPicture.IsEnabled = true; }
+            finally
+            {
+                SteamPicture.IsEnabled = true;
+                if (request == pictureRequest) SaveButton.IsEnabled = true;
+            }
         }
 
         private void UpdateShortcutLabel()

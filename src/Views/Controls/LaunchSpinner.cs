@@ -14,14 +14,13 @@ namespace GameShelf
 
         private static readonly Pen Backdrop = FrozenPen(Color.FromArgb(235, 14, 18, 23), 4);
         private static readonly Pen Track = FrozenPen(Color.FromArgb(105, 235, 242, 248), 2);
-        private readonly RotateTransform spin = new RotateTransform();
+        private RotateTransform spin;
 
         public LaunchSpinner()
         {
             IsHitTestVisible = false;
             Visibility = Visibility.Collapsed;
             RenderTransformOrigin = new Point(.5, .5);
-            RenderTransform = spin;
             IsVisibleChanged += delegate { SyncAnimation(); };
         }
 
@@ -49,9 +48,14 @@ namespace GameShelf
 
         private void SyncAnimation()
         {
-            spin.BeginAnimation(RotateTransform.AngleProperty, IsVisible && Animated
-                ? new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(850)) { RepeatBehavior = RepeatBehavior.Forever }
-                : null);
+            if (!IsVisible || !Animated)
+            {
+                spin?.BeginAnimation(RotateTransform.AngleProperty, null);
+                return;
+            }
+            if (spin == null) RenderTransform = spin = new RotateTransform();
+            spin.BeginAnimation(RotateTransform.AngleProperty,
+                new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(850)) { RepeatBehavior = RepeatBehavior.Forever });
         }
 
         protected override void OnRender(DrawingContext dc)

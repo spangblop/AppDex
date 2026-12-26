@@ -4,7 +4,7 @@ namespace GameShelf
 
     internal static class WhatsNew
     {
-        internal const string Version = "1.2.7";
+        internal const string Version = "1.3.0";
         internal const string Title = "New in " + Version;
         internal static bool IsAvailable => !AppBuild.IsPreview && AppBuild.VersionNumber == Version;
 

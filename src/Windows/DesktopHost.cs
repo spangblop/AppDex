@@ -16,7 +16,7 @@ namespace GameShelf
 {
     internal sealed class DesktopHost
     {
-        private readonly LibraryWindow window = new LibraryWindow(Game.Launch);
+        private readonly LibraryWindow window;
         private readonly string file = Path.Combine(AppBuild.DataDirectory, "activity.json");
         private readonly int session;
         private readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -63,7 +63,7 @@ namespace GameShelf
                 var preferences = LibraryPreferences.Load(Path.Combine(AppBuild.DataDirectory, "preferences.json"));
                 if (preferences.ReducedTrayMemory && !AppBuild.IsPreview)
                     ReducedMemoryTray.Run(signal, atSignIn, preferences, AppBuild.DataDirectory);
-                else RunStandalone(signal, atSignIn);
+                else RunStandalone(signal, atSignIn, preferences);
                 try { restartAfterReset = ApplyPendingDataReset(); }
                 catch (Exception error) { AppError.ShowDialog("Couldn't reset app data. " + error.Message, AppBuild.Name); }
                 instance.ReleaseMutex();
@@ -89,10 +89,10 @@ namespace GameShelf
             }
             return true;
         }
-        private static void RunStandalone(WaitHandle signal, bool atSignIn)
+        private static void RunStandalone(WaitHandle signal, bool atSignIn, LibraryPreferences preferences)
         {
             var app = CreateApplication();
-            new DesktopHost().Run(app, signal, atSignIn);
+            new DesktopHost(preferences).Run(app, signal, atSignIn);
         }
 
         private static Application CreateApplication()
@@ -106,15 +106,17 @@ namespace GameShelf
         internal static void RunReducedMemoryWindow(EventWaitHandle signal, MemoryMappedViewAccessor activityHandoff, Process owner, string[] request)
         {
             var app = CreateApplication();
-            var host = new DesktopHost { activityHandoff = activityHandoff };
+            var preferences = LibraryPreferences.Load(Path.Combine(AppBuild.DataDirectory, "preferences.json"));
+            var host = new DesktopHost(preferences) { activityHandoff = activityHandoff };
             host.window.UpdateTrayCoordinator = owner;
             host.window.TrayPolls = activityHandoff;
             host.window.LastTrayWorkingSet = ReducedMemoryTray.ReadLastTrayWorkingSet(activityHandoff);
             host.Run(app, signal, false, request);
         }
 
-        private DesktopHost()
+        private DesktopHost(LibraryPreferences preferences)
         {
+            window = new LibraryWindow(preferences);
             using (var current = Process.GetCurrentProcess()) session = current.SessionId;
         }
 
@@ -261,7 +263,7 @@ namespace GameShelf
                 {
                     window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
                     {
-                        if (!exiting) Record(false);
+                        if (!exiting) Record(false, background: true);
                     }));
                 }
 #if !APPDEX_MANUAL_DOWNLOAD
@@ -363,7 +365,8 @@ namespace GameShelf
                 if (background)
                 {
                     scanningActivity = true;
-                    scan = new ActivityBook.ProcessScan(window.Games);
+                    LoadActivityBook();
+                    scan = book.PreparePoll(window.Games);
                     await Task.Run(() => scan.Read(session));
                     if (exiting || revision != sampleRevision || !scan.IsCurrent(window.Games)) return;
                 }

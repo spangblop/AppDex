@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -21,25 +22,51 @@ namespace GameShelf
             internal string[] RuntimeRoots;
             internal (string Name, string Key)[] Profiles;
 
-            internal bool OwnsRuntime(string executable) => RuntimeRoots.Any(root =>
-                executable.StartsWith(root, StringComparison.OrdinalIgnoreCase));
+            internal bool OwnsRuntime(string executable)
+            {
+                foreach (string root in RuntimeRoots)
+                    if (executable.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return true;
+                return false;
+            }
 
             internal string ProfileForTitle(string title)
             {
-                var matches = Profiles.Where(profile => title.Contains(profile.Key))
-                    .OrderByDescending(profile => profile.Key.Length).ToArray();
-                if (matches.Length == 0 || (matches.Length > 1 && matches[0].Key.Length == matches[1].Key.Length)) return null;
-                return matches[0].Name;
+                string name = null;
+                int longest = 0;
+                foreach (var profile in Profiles)
+                {
+                    if (profile.Key.Length < longest || !title.Contains(profile.Key)) continue;
+                    name = profile.Key.Length == longest ? null : profile.Name;
+                    longest = profile.Key.Length;
+                }
+                return name;
             }
         }
 
-        internal static Target[] Capture(IEnumerable<Game> games) => games.Where(game => game.HasManagedMinecraftProfiles)
-            .Select(game => new Target { Id = game.Id, RuntimeRoots = RuntimeRoots(game).ToArray(),
-                Profiles = game.Settings.LaunchProfiles.Where(profile => profile.CurseForgeProfileDirectory != null || profile.ModrinthProfileDirectory != null)
-                    .Select(profile => (profile.Name, Key: ThunderstoreProfiles.NameKey(profile.Name)))
-                    .Where(profile => profile.Key.Length >= 4 && profile.Key != "DEFAULT").ToArray() }).ToArray();
+        // The catalog replaces settings on edit. Never retain a removed game or cache live process data.
+        private static readonly ConditionalWeakTable<GameSettings, Target> targetsBySettings =
+            new ConditionalWeakTable<GameSettings, Target>();
 
-        private static IEnumerable<string> RuntimeRoots(Game game)
+        internal static Target[] Capture(IEnumerable<Game> games)
+        {
+            List<Target> captured = null;
+            foreach (var game in games)
+            {
+                if (!game.HasManagedMinecraftProfiles) continue;
+                if (captured == null) captured = new List<Target>();
+                captured.Add(targetsBySettings.GetValue(game.Settings, CreateTarget));
+            }
+            return captured?.ToArray() ?? Array.Empty<Target>();
+        }
+
+        private static Target CreateTarget(GameSettings settings) => new Target {
+            Id = settings.Id, RuntimeRoots = RuntimeRoots(settings).ToArray(),
+            Profiles = settings.LaunchProfiles.Where(profile => profile.CurseForgeProfileDirectory != null || profile.ModrinthProfileDirectory != null)
+                .Select(profile => (profile.Name, Key: ThunderstoreProfiles.NameKey(profile.Name)))
+                .Where(profile => profile.Key.Length >= 4 && profile.Key != "DEFAULT").ToArray()
+        };
+
+        private static IEnumerable<string> RuntimeRoots(GameSettings settings)
         {
             var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             void Add(string folder)
@@ -50,12 +77,12 @@ namespace GameShelf
                 catch (NotSupportedException) { }
             }
 
-            string launcherFolder = string.IsNullOrWhiteSpace(game.Settings.Executable) ? null : Path.GetDirectoryName(game.Settings.Executable);
+            string launcherFolder = string.IsNullOrWhiteSpace(settings.Executable) ? null : Path.GetDirectoryName(settings.Executable);
             if (!string.IsNullOrWhiteSpace(launcherFolder) &&
                 Path.GetFileName(launcherFolder).Equals("Install", StringComparison.OrdinalIgnoreCase))
                 Add(Path.Combine(launcherFolder, "java"));
 
-            foreach (var profile in game.Settings.LaunchProfiles)
+            foreach (var profile in settings.LaunchProfiles)
             {
                 if (!string.IsNullOrWhiteSpace(profile.CurseForgeProfileDirectory))
                 {
@@ -86,12 +113,18 @@ namespace GameShelf
             bool renderingWindow = windowClass.StartsWith("GLFW", StringComparison.OrdinalIgnoreCase) ||
                 windowClass.StartsWith("LWJGL", StringComparison.OrdinalIgnoreCase);
             bool minecraftTitle = title.StartsWith("MINECRAFT", StringComparison.Ordinal) && !title.StartsWith("MINECRAFTLAUNCHER", StringComparison.Ordinal);
-            var candidates = targets.Where(target => target.OwnsRuntime(executable) || target.Id == exactOwner ||
-                (renderingWindow && (minecraftTitle || target.ProfileForTitle(title) != null))).ToArray();
-            if (candidates.Length == 0) return null;
-            var named = candidates.Where(target => target.ProfileForTitle(title) != null).ToArray();
-            var match = named.Length == 1 ? named[0] : candidates.FirstOrDefault(target => target.Id == exactOwner) ??
-                (candidates.Length == 1 ? candidates[0] : null);
+            Target candidate = null, named = null, owner = null;
+            int candidates = 0, namedCount = 0;
+            foreach (var target in targets)
+            {
+                bool hasProfile = title.Length > 0 && target.ProfileForTitle(title) != null;
+                if (!target.OwnsRuntime(executable) && target.Id != exactOwner && !(renderingWindow && (minecraftTitle || hasProfile))) continue;
+                candidate = target;
+                candidates++;
+                if (hasProfile) { named = target; namedCount++; }
+                if (target.Id == exactOwner) owner = target;
+            }
+            var match = namedCount == 1 ? named : owner ?? (candidates == 1 ? candidate : null);
             if (match == null) return null;
             string profile = match.ProfileForTitle(title);
             bool hasGameWindow = window != IntPtr.Zero && (renderingWindow || minecraftTitle || profile != null);

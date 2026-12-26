@@ -348,7 +348,7 @@ namespace GameShelf
                     if (entry == null || entry.FullName != "AppDex.exe" || entry.Length <= 0 || entry.Length > MaximumExecutable)
                         throw new InvalidDataException("The update ZIP does not contain the expected AppDex executable.");
                     using (var source = entry.Open())
-                    using (var target = new FileStream(executable, FileMode.CreateNew))
+                    using (var target = new FileStream(executable, FileMode.CreateNew, FileAccess.Write))
                     {
                         var buffer = new byte[81920];
                         long size = 0;

@@ -124,7 +124,9 @@ namespace GameShelf
         {
             keepWarm = true;
             Launcher.UsePreloadedArtwork = true;
-            Launcher.Resources["QuickCoverInitialTag"] = "Show artwork";
+            if (!appearance.HideArtwork && Launcher.Results.ItemsSource is Game[] matches)
+                foreach (var game in matches.Take(Launcher.Columns * appearance.VisibleRows))
+                    if (!game.HasArtwork) game.RequestArtwork?.Invoke(game);
             if (!prewarm) return;
             new WindowInteropHelper(this).EnsureHandle();
             Launcher.Measure(new Size(Width, double.PositiveInfinity));
@@ -257,7 +259,6 @@ namespace GameShelf
 
         private void GameChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(Game.Artwork) && keepWarm) Launcher.QueueVisibleCover();
             if (e.PropertyName == nameof(Game.Name) || !manualOrder &&
                 (e.PropertyName == nameof(Game.Playing) || e.PropertyName == nameof(Game.Launches)))
                 QueueResultsRefresh();
@@ -280,19 +281,29 @@ namespace GameShelf
             resultsDirty = false;
             var selected = keepSelection ? Launcher.Results.SelectedItem as Game : null;
             string query = Launcher.Query.Text.Trim();
-            string[] terms = GameSearch.Tokens(query);
-            var ranked = library.Select(game => new { Game = game, Score = game.SearchScore(terms) }).Where(item => item.Score >= 0)
-                .OrderByDescending(item => !manualOrder && item.Game.Playing)
-                .ThenByDescending(item => string.Equals(item.Game.Name, query, StringComparison.CurrentCultureIgnoreCase))
-                .ThenByDescending(item => item.Score);
-            var matches = (manualOrder ? ranked : ranked.ThenByDescending(item => item.Game.Launches)
-                .ThenBy(item => item.Game.Name, StringComparer.CurrentCultureIgnoreCase)).Select(item => item.Game).ToArray();
-            Launcher.Results.ItemsSource = matches;
+            Game[] matches;
+            if (query.Length == 0)
+            {
+                matches = manualOrder ? library : library.OrderByDescending(game => game.Playing)
+                    .ThenByDescending(game => game.Launches).ThenBy(game => game.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            }
+            else
+            {
+                string[] terms = GameSearch.Tokens(query);
+                var ranked = library.Select(game => (Game: game, Score: game.SearchScore(terms))).Where(item => item.Score >= 0)
+                    .OrderByDescending(item => !manualOrder && item.Game.Playing)
+                    .ThenByDescending(item => string.Equals(item.Game.Name, query, StringComparison.CurrentCultureIgnoreCase))
+                    .ThenByDescending(item => item.Score);
+                matches = (manualOrder ? ranked : ranked.ThenByDescending(item => item.Game.Launches)
+                    .ThenBy(item => item.Game.Name, StringComparer.CurrentCultureIgnoreCase)).Select(item => item.Game).ToArray();
+            }
+            if (!(Launcher.Results.ItemsSource is Game[] current) || !current.SequenceEqual(matches))
+                Launcher.Results.ItemsSource = matches;
             Launcher.Results.SelectedIndex = matches.Length == 0 ? -1 : Math.Max(0, Array.IndexOf(matches, selected));
             if (Launcher.Results.SelectedItem != null) Launcher.Results.ScrollIntoView(Launcher.Results.SelectedItem);
             Launcher.NoResults.Visibility = matches.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             Launcher.KeyHint.Text = (Launcher.Columns > 1 ? "↑ ↓ ← → Select" : "↑ ↓ Select") + "    Enter Launch    Esc Close" +
-                (matches.Any(game => game.Settings.LaunchProfiles.Any()) ? "    Right-click to choose an instance" : "");
+                (Array.Exists(matches, game => game.Settings.Profiles?.Count > 0) ? "    Right-click to choose an instance" : "");
         }
 
         private void HandleKeys(object sender, KeyEventArgs e)

@@ -175,12 +175,17 @@ namespace GameShelf
                 if (grid.Columns != columns) grid.Columns = columns;
             };
             var cards = new List<(Button Button, string Name)>();
-            foreach (var group in availableGames.OrderByDescending(item =>
-                File.Exists(item.Executable ?? MatchThunderstoreGame(item)?.Settings.Executable)))
+            var games = availableGames.Select(item =>
             {
-                var game = MatchThunderstoreGame(group);
+                var match = MatchThunderstoreGame(item);
+                return (Group: item, Game: match, Found: File.Exists(item.Executable ?? match?.Settings.Executable));
+            });
+            foreach (var item in games.OrderByDescending(entry => entry.Found))
+            {
+                var group = item.Group;
+                var game = item.Game;
                 string name = game?.Name ?? group.Name;
-                bool found = File.Exists(group.Executable ?? game?.Settings.Executable);
+                bool found = item.Found;
                 var artwork = GetThunderstoreArtwork(group, game);
                 var cover = ProviderArtwork(artwork, 98);
                 cover.Margin = new Thickness(0, 0, 0, 8);
@@ -311,7 +316,7 @@ namespace GameShelf
 
         private Game MatchThunderstoreGame(ThunderstoreGame group)
         {
-            var apps = Games.Where(game => !game.IsWebsite).ToArray();
+            var apps = Games.Where(game => !game.IsWebsite);
             if (group.Steam != null)
             {
                 var steam = apps.FirstOrDefault(game => game.SteamId == group.Steam.AppId);
@@ -328,9 +333,9 @@ namespace GameShelf
                     group.Executable, StringComparison.OrdinalIgnoreCase));
                 if (exact != null) return exact;
             }
-            var matches = apps.Where(game => ThunderstoreProfiles.NameKey(game.Name) == ThunderstoreProfiles.NameKey(group.Key) ||
-                ThunderstoreProfiles.NameKey(Path.GetFileNameWithoutExtension(game.Settings.Executable)) ==
-                    ThunderstoreProfiles.NameKey(group.Key)).ToArray();
+            string key = ThunderstoreProfiles.NameKey(group.Key);
+            var matches = apps.Where(game => ThunderstoreProfiles.NameKey(game.Name) == key ||
+                ThunderstoreProfiles.NameKey(Path.GetFileNameWithoutExtension(game.Settings.Executable)) == key).Take(2).ToArray();
             return matches.Length == 1 ? matches[0] : null;
         }
 
@@ -338,6 +343,7 @@ namespace GameShelf
         {
             var game = target ?? MatchThunderstoreGame(group);
             string executable = group.Executable ?? game?.Settings.Executable;
+            bool found = File.Exists(executable);
             string name = game?.Name ?? group.Name;
             var cover = ProviderArtwork(GetThunderstoreArtwork(group, game), 76);
             cover.Width = 126;
@@ -345,12 +351,12 @@ namespace GameShelf
             DockPanel.SetDock(cover, Dock.Left);
             var heading = PickerHeading(name);
             var description = ToolsNote(group.Profiles.Length + (group.Profiles.Length == 1 ? " profile" : " profiles") +
-                (File.Exists(executable) ? " · Game found" : " · Game location unavailable"));
+                (found ? " · Game found" : " · Game location unavailable"));
             description.Margin = new Thickness(0, 3, 0, 0);
             var header = new DockPanel { Margin = new Thickness(0, 0, 0, 12), Children = { cover,
                 new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { heading, description } } } };
             var top = new StackPanel { Children = { header } };
-            if (!File.Exists(executable))
+            if (!found)
             {
                 var missing = ToolsNote("");
                 AppError.Write(missing, "Couldn't locate the installed game automatically.");
@@ -371,17 +377,21 @@ namespace GameShelf
             notice.Margin = new Thickness(0, 4, 0, 8);
             top.Children.Add(notice);
             AddImportDetails(top, bulk);
-            var sortedProfiles = group.Profiles.Select(profile => new {
-                Profile = profile, Ready = ThunderstoreProfiles.Ready(profile.Directory, executable) })
+            int loader = ThunderstoreProfiles.GameLoaderVersion(executable);
+            var addedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (game != null)
+                foreach (var instance in game.Settings.LaunchProfiles)
+                    if (instance.ThunderstoreProfileDirectory != null) addedPaths.Add(instance.ThunderstoreProfileDirectory);
+            var sortedProfiles = group.Profiles.Select(profile =>
+                (Profile: profile, Ready: ThunderstoreProfiles.ReadyForLoader(profile.Directory, loader)))
                 .OrderByDescending(item => item.Ready).ThenByDescending(item => item.Profile.Supported).ToArray();
             if (sortedProfiles.Any(item => item.Profile.Supported && !item.Ready))
                 top.Children.Add(ToolsNote("Keep AppDex open during the setup launch to track playtime."));
             foreach (var item in sortedProfiles)
             {
                 var profile = item.Profile;
-                bool alreadyAdded = game?.Settings.LaunchProfiles.Any(instance => string.Equals(
-                    instance.ThunderstoreProfileDirectory, profile.Directory, StringComparison.OrdinalIgnoreCase)) == true;
-                var button = ThunderstoreProfileCard(profile, alreadyAdded, item.Ready, File.Exists(executable), action =>
+                bool alreadyAdded = addedPaths.Contains(profile.Directory);
+                var button = ThunderstoreProfileCard(profile, alreadyAdded, item.Ready, found, action =>
                 {
                     if (!ImportThunderstoreInstance(group, profile, executable, steamRoot, target)) return;
                     notice.Text = "Added " + profile.Name + ". " + (target == null ?

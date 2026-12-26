@@ -65,7 +65,7 @@ namespace GameShelf
                 yield return game.Settings.TrackingExecutable;
             else
             {
-                if (game.HasVanillaLaunch && !IsManagedLauncher(game, game.Settings.Executable) && !string.IsNullOrWhiteSpace(game.Settings.Executable))
+                if (!string.IsNullOrWhiteSpace(game.Settings.Executable) && game.HasVanillaLaunch && !IsManagedLauncher(game, game.Settings.Executable))
                     yield return AppDiscovery.EpicTrackingExecutable(game.Settings.EpicUri, game.Settings.Executable);
                 foreach (var profile in game.Settings.LaunchProfiles)
                     if (!IsManagedLauncher(game, profile.Executable) && !string.IsNullOrWhiteSpace(profile.Executable)) yield return profile.Executable;
@@ -74,7 +74,7 @@ namespace GameShelf
 
         private static bool IsManagedLauncher(Game game, string path)
         {
-            if (!game.HasManagedMinecraftProfiles || string.IsNullOrWhiteSpace(path)) return false;
+            if (string.IsNullOrWhiteSpace(path) || !game.HasManagedMinecraftProfiles) return false;
             string name = Path.GetFileNameWithoutExtension(path);
             return ModrinthProfiles.IsLauncherExecutable(path) ||
                 string.Equals(name, "CurseForge", StringComparison.OrdinalIgnoreCase) ||
@@ -122,21 +122,51 @@ namespace GameShelf
             }
         }
 
-        public static RunningGame[] Read(int session, IDictionary<string, string> custom = null, MinecraftProcesses.Target[] minecraft = null)
+        public static RunningGame[] Read(int session, IDictionary<string, string> custom = null, MinecraftProcesses.Target[] minecraft = null) =>
+            Read(session, custom, minecraft, false, out _);
+
+        internal static Dictionary<string, bool> ProcessNames(IDictionary<string, string> custom, bool trackJava,
+            bool trackSteam, Dictionary<string, Game> library = null)
         {
+            // Filter the process list by name before accessing session, path or window information.
+            // A custom binding always needs a full path, even if its name matches a built-in game.
+            var needsPathByName = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            if (library == null || library.ContainsKey("apex")) needsPathByName["r5apex"] = needsPathByName["r5apex_dx12"] = false;
+            if (library == null || library.ContainsKey("saber")) needsPathByName["beat saber"] = false;
+            if (library == null || library.ContainsKey("waves")) needsPathByName["client-win64-shipping"] = true;
+            if (library == null || library.ContainsKey("bedrock") || library.ContainsKey("preview")) needsPathByName["minecraft.windows"] = true;
+            if (trackJava) needsPathByName["java"] = needsPathByName["javaw"] = true;
+            if (trackSteam) needsPathByName["steam"] = false;
+            if (custom != null)
+                foreach (string path in custom.Keys) needsPathByName[Path.GetFileNameWithoutExtension(path)] = true;
+            return needsPathByName;
+        }
+
+        internal static RunningGame[] Read(int session, IDictionary<string, string> custom, MinecraftProcesses.Target[] minecraft,
+            bool trackSteam, out string steamClient, Dictionary<string, bool> needsPathByName = null)
+        {
+            steamClient = null;
+            bool trackJava = minecraft != null && minecraft.Length > 0;
+            if (needsPathByName == null) needsPathByName = ProcessNames(custom, trackJava, trackSteam);
+            if (needsPathByName.Count == 0) return Array.Empty<RunningGame>();
             var result = new List<RunningGame>();
-            var customNames = new HashSet<string>((custom ?? new Dictionary<string, string>()).Keys.Select(Path.GetFileNameWithoutExtension),
-                StringComparer.OrdinalIgnoreCase);
             foreach (var process in Process.GetProcesses())
             using (process)
             {
                 try
                 {
-                    string name = process.ProcessName.ToLowerInvariant();
-                    bool managedJava = minecraft != null && minecraft.Length > 0 && (name == "java" || name == "javaw");
-                    bool needsPath = customNames.Contains(name) || name == "minecraft.windows" || name == "client-win64-shipping" || managedJava;
-                    if (!needsPath && Identify(name, "", "") == null) continue;
-                    if (process.SessionId != session) continue;
+                    string name = process.ProcessName;
+                    if (!needsPathByName.TryGetValue(name, out bool needsPath) || process.SessionId != session) continue;
+                    if (trackSteam && name.Equals("steam", StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { steamClient = "steam/" + process.Id + "/" + process.StartTime.ToUniversalTime().Ticks; }
+                        catch (InvalidOperationException) { }
+                        catch (Win32Exception) { }
+                        if (!needsPath) continue;
+                    }
+                    bool managedJava = trackJava && (name.Equals("java", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("javaw", StringComparison.OrdinalIgnoreCase));
+                    bool minecraftWindows = name.Equals("minecraft.windows", StringComparison.OrdinalIgnoreCase);
                     IntPtr handle = OpenProcess(0x1000, false, process.Id); // PROCESS_QUERY_LIMITED_INFORMATION
                     long started = 0;
                     string path = "", family = "";
@@ -150,7 +180,7 @@ namespace GameShelf
                             if (needsPath)
                             {
                                 path = ReadPath(handle) ?? "";
-                                if (name == "minecraft.windows")
+                                if (minecraftWindows)
                                 {
                                     var buffer = new StringBuilder(1024);
                                     uint length = (uint)buffer.Capacity;
@@ -191,6 +221,7 @@ namespace GameShelf
 
         private static IntPtr FindMatchingWindow(int session, ILookup<int, long> known, string directory)
         {
+            if (known.Count == 0 && directory == null) return IntPtr.Zero;
             if (directory != null)
                 directory = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
                     + Path.DirectorySeparatorChar;
@@ -203,8 +234,10 @@ namespace GameShelf
                 {
                     try
                     {
+                        bool candidate = known.Contains(process.Id);
+                        if (!candidate && (directory == null || steamWindow != IntPtr.Zero)) continue;
                         if (process.SessionId != session || process.MainWindowHandle == IntPtr.Zero) continue;
-                        if (known.Contains(process.Id) &&
+                        if (candidate &&
                             known[process.Id].Contains(process.StartTime.ToUniversalTime().Ticks))
                             return process.MainWindowHandle;
                         if (directory != null && steamWindow == IntPtr.Zero &&

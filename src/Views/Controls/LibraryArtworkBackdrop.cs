@@ -13,8 +13,8 @@ namespace GameShelf
             nameof(ChromeBrush), typeof(Brush), typeof(LibraryArtworkBackdrop),
             new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
-        private static readonly ImageBrush TopRightMask = CreateMask(topRight: true);
-        private static readonly ImageBrush BottomLeftMask = CreateMask(topRight: false);
+        private static readonly Lazy<ImageBrush> TopRightMask = new Lazy<ImageBrush>(() => CreateMask(topRight: true));
+        private static readonly Lazy<ImageBrush> BottomLeftMask = new Lazy<ImageBrush>(() => CreateMask(topRight: false));
         private static readonly Lazy<ImageBrush> LargeTopRightMask = new Lazy<ImageBrush>(() => CreateMask(topRight: true, scale: 2));
         private static readonly Lazy<ImageBrush> LargeBottomLeftMask = new Lazy<ImageBrush>(() => CreateMask(topRight: false, scale: 2));
         private readonly ArtworkLayer[] layers = { new ArtworkLayer(), new ArtworkLayer() };
@@ -142,8 +142,8 @@ namespace GameShelf
         private sealed class ArtworkLayer
         {
             internal readonly Canvas Surface = new Canvas { Opacity = 0 };
-            private readonly Border topRight = new Border { OpacityMask = TopRightMask };
-            private readonly Border bottomLeft = new Border { OpacityMask = BottomLeftMask };
+            private readonly Border topRight = new Border();
+            private readonly Border bottomLeft = new Border();
             private readonly TranslateTransform rightSlide = new TranslateTransform();
             private readonly TranslateTransform leftSlide = new TranslateTransform();
             private int revision;
@@ -169,8 +169,13 @@ namespace GameShelf
                 bool needsLargeMask = width >= 960 || height >= 640;
                 if (needsLargeMask == usesLargeMask) return;
                 usesLargeMask = needsLargeMask;
-                topRight.OpacityMask = usesLargeMask ? LargeTopRightMask.Value : TopRightMask;
-                bottomLeft.OpacityMask = usesLargeMask ? LargeBottomLeftMask.Value : BottomLeftMask;
+                if (Artwork != null) ApplyMasks();
+            }
+
+            private void ApplyMasks()
+            {
+                topRight.OpacityMask = (usesLargeMask ? LargeTopRightMask : TopRightMask).Value;
+                bottomLeft.OpacityMask = (usesLargeMask ? LargeBottomLeftMask : BottomLeftMask).Value;
             }
 
             internal void SetArtwork(ImageSource artwork, double motion)
@@ -179,6 +184,7 @@ namespace GameShelf
                 Surface.BeginAnimation(OpacityProperty, null);
                 Surface.Opacity = 0;
                 Artwork = artwork;
+                if (artwork != null) ApplyMasks();
                 topRight.Background = artwork == null ? null : ArtworkBrush(artwork, top: true);
                 bottomLeft.Background = artwork == null ? null : ArtworkBrush(artwork, top: false);
                 rightSlide.BeginAnimation(TranslateTransform.XProperty, null);

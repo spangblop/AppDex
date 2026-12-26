@@ -169,7 +169,11 @@ namespace GameShelf
             if (sweep != null) sweep.Background = null;
         }
 
-        private void Unload(object sender, RoutedEventArgs e)
+        internal static void ReleaseVisuals(Button tile) => ((TileHover)tile.GetValue(StateProperty))?.ReleaseVisuals();
+
+        private void Unload(object sender, RoutedEventArgs e) => ReleaseVisuals();
+
+        private void ReleaseVisuals()
         {
             Reset();
             surface = null;

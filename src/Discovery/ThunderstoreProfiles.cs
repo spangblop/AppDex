@@ -42,13 +42,11 @@ namespace GameShelf
         {
             string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var steam = installed.ToArray();
-            var epicApps = epic.ToArray();
             var roots = new[] { preferred, DefaultDirectory,
                 Path.Combine(local, "Thunderstore Mod Manager", "DataFolder"),
                 Path.Combine(roaming, "r2modmanPlus-local"), Path.Combine(local, "r2modmanPlus-local") }
                 .Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase);
-            return roots.SelectMany(root => Scan(root, steam, epicApps)).GroupBy(game => NameKey(game.Key))
+            return ScanRoots(roots, installed, epic).GroupBy(game => NameKey(game.Key))
                 .Select(group =>
                 {
                     var game = group.First();
@@ -60,9 +58,15 @@ namespace GameShelf
         }
 
         internal static ThunderstoreGame[] Scan(string root, IEnumerable<SteamTitle> installed, IEnumerable<ImportCandidate> epic)
+            => ScanRoots(new[] { root }, installed, epic).OrderBy(game => game.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+
+        private static IEnumerable<ThunderstoreGame> ScanRoots(IEnumerable<string> roots, IEnumerable<SteamTitle> installed, IEnumerable<ImportCandidate> epic)
         {
             var steam = installed.ToArray();
-            var result = new List<ThunderstoreGame>();
+            // Build only the indexes that are actually needed, and share them across the discovered roots.
+            ILookup<string, SteamTitle> byName = null, byExecutable = null;
+            ILookup<string, ImportCandidate> byEpicName = null;
+            foreach (var root in roots)
             foreach (var folder in Directories(root))
             {
                 string key = Path.GetFileName(folder);
@@ -73,27 +77,39 @@ namespace GameShelf
                         Supported = SupportsProfile(path), ModCount = CountMods(path) })
                     .OrderBy(profile => profile.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
                 if (profiles.Length == 0) continue;
-                var matches = steam.Where(title => NameKey(title.Name) == NameKey(key) ||
-                    NameKey(Path.GetFileName(title.Directory)) == NameKey(key)).ToArray();
+                string normalized = NameKey(key);
+                if (byName == null) byName = steam.SelectMany(title =>
+                    new[] { NameKey(title.Name), NameKey(Path.GetFileName(title.Directory)) }.Distinct(),
+                    (title, name) => (title, name)).ToLookup(pair => pair.name, pair => pair.title);
+                var matches = byName[normalized].ToArray();
                 if (matches.Length == 0)
-                    matches = steam.Where(title => ContainsGameExecutable(title.Directory, key)).ToArray();
+                {
+                    if (byExecutable == null) byExecutable = steam.SelectMany(title => ExecutableNames(title.Directory),
+                        (title, name) => (title, name)).ToLookup(pair => pair.name, pair => pair.title);
+                    matches = byExecutable[normalized].ToArray();
+                }
                 if (matches.Length == 0)
                 {
                     var ids = profiles.Select(profile => ProfileSteamId(profile.Directory)).Where(id => id != 0).Distinct().ToArray();
                     if (ids.Length == 1) matches = steam.Where(title => title.AppId == ids[0]).ToArray();
                 }
                 var titleMatch = matches.Length == 1 ? matches[0] : null;
-                var epicMatches = epic.Where(app => NameKey(app.Name) == NameKey(key) ||
-                    NameKey(Path.GetFileNameWithoutExtension(app.Executable)) == NameKey(key)).ToArray();
-                var epicMatch = titleMatch == null && epicMatches.Length == 1 ? epicMatches[0] : null;
+                ImportCandidate epicMatch = null;
+                if (titleMatch == null)
+                {
+                    if (byEpicName == null) byEpicName = epic.SelectMany(app =>
+                        new[] { NameKey(app.Name), NameKey(Path.GetFileNameWithoutExtension(app.Executable)) }.Distinct(),
+                        (app, name) => (app, name)).ToLookup(pair => pair.name, pair => pair.app);
+                    var epicMatches = byEpicName[normalized];
+                    if (epicMatches.Count() == 1) epicMatch = epicMatches.First();
+                }
                 string executable = FindExecutable(titleMatch?.Directory, key, titleMatch?.Name) ?? epicMatch?.Executable;
                 if (executable == null && titleMatch == null && epicMatch == null)
                     executable = FindRegisteredExecutable(key);
-                result.Add(new ThunderstoreGame { Key = key, Name = titleMatch?.Name ?? epicMatch?.Name ?? key, Steam = titleMatch,
+                yield return new ThunderstoreGame { Key = key, Name = titleMatch?.Name ?? epicMatch?.Name ?? key, Steam = titleMatch,
                     Epic = epicMatch, Executable = executable,
-                    Profiles = profiles });
+                    Profiles = profiles };
             }
-            return result.OrderBy(game => game.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
         }
 
         private static int? CountMods(string directory)
@@ -124,16 +140,17 @@ namespace GameShelf
             return 0;
         }
 
-        private static bool ContainsGameExecutable(string directory, string key)
+        private static IEnumerable<string> ExecutableNames(string directory)
         {
-            if (!Directory.Exists(directory)) return false;
-            try { return Directory.GetFiles(directory, "*.exe").Any(file => NameKey(Path.GetFileNameWithoutExtension(file)) == NameKey(key)); }
-            catch (IOException) { return false; }
-            catch (UnauthorizedAccessException) { return false; }
+            if (!Directory.Exists(directory)) return Array.Empty<string>();
+            try { return Directory.GetFiles(directory, "*.exe").Select(file => NameKey(Path.GetFileNameWithoutExtension(file))).Distinct(); }
+            catch (IOException) { return Array.Empty<string>(); }
+            catch (UnauthorizedAccessException) { return Array.Empty<string>(); }
         }
 
         private static string FindRegisteredExecutable(string key)
         {
+            string normalized = NameKey(key);
             var executables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
             foreach (var view in Environment.Is64BitOperatingSystem ? new[] { RegistryView.Registry32, RegistryView.Registry64 } :
@@ -151,7 +168,7 @@ namespace GameShelf
                             string title = app?.GetValue("DisplayName") as string;
                             string path = Environment.ExpandEnvironmentVariables((app?.GetValue("InstallLocation") as string ?? "").Trim().Trim('"'));
                             if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path)) continue;
-                            if (NameKey(title) != NameKey(key) && NameKey(Path.GetFileName(path.TrimEnd('\\'))) != NameKey(key)) continue;
+                            if (NameKey(title) != normalized && NameKey(Path.GetFileName(path.TrimEnd('\\'))) != normalized) continue;
                             var executable = FindExecutable(path, key, title);
                             if (executable != null) executables.Add(executable);
                         }
@@ -177,8 +194,12 @@ namespace GameShelf
             try
             {
                 var executables = Directory.GetFiles(folder, "*.exe");
-                var exact = executables.Where(path => NameKey(Path.GetFileNameWithoutExtension(path)) == NameKey(key) ||
-                    NameKey(Path.GetFileNameWithoutExtension(path)) == NameKey(title)).ToArray();
+                string gameKey = NameKey(key), titleKey = NameKey(title);
+                var exact = executables.Where(path =>
+                {
+                    string name = NameKey(Path.GetFileNameWithoutExtension(path));
+                    return name == gameKey || name == titleKey;
+                }).ToArray();
                 if (exact.Length == 1) return exact[0];
                 var unity = executables.Where(path => Directory.Exists(Path.Combine(folder,
                     Path.GetFileNameWithoutExtension(path) + "_Data"))).ToArray();
@@ -213,14 +234,19 @@ namespace GameShelf
             return 0;
         }
 
-        internal static bool Ready(string profileDirectory, string executable)
+        internal static int GameLoaderVersion(string executable)
         {
-            if (string.IsNullOrWhiteSpace(profileDirectory) || !File.Exists(executable) || !SupportsProfile(profileDirectory))
-                return false;
+            if (!File.Exists(executable)) return 0;
             string folder = Path.GetDirectoryName(executable);
-            return File.Exists(Path.Combine(folder, "winhttp.dll")) &&
-                LoaderVersion(folder) == LoaderVersion(profileDirectory);
+            return File.Exists(Path.Combine(folder, "winhttp.dll")) ? LoaderVersion(folder) : 0;
         }
+
+        internal static bool ReadyForLoader(string profileDirectory, int version) =>
+            version != 0 && !string.IsNullOrWhiteSpace(profileDirectory) && File.Exists(Preloader(profileDirectory)) &&
+            LoaderVersion(profileDirectory) == version;
+
+        internal static bool Ready(string profileDirectory, string executable) =>
+            ReadyForLoader(profileDirectory, GameLoaderVersion(executable));
 
         internal static LaunchProfile CreateInstance(ThunderstoreProfile profile, string executable)
         {

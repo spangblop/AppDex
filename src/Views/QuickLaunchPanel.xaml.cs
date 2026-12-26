@@ -22,6 +22,7 @@ namespace GameShelf
         };
         private QuickLaunchTheme appliedTheme;
         private readonly HashSet<ContentControl> waitingCovers = new HashSet<ContentControl>();
+        private readonly HashSet<ContentControl> displayedCovers = new HashSet<ContentControl>();
         private DispatcherOperation queuedCover;
         private bool coverLoadingPaused;
         internal bool DeferArtwork { get; set; }
@@ -37,7 +38,7 @@ namespace GameShelf
             Resources["QuickCanQuit"] = true;
             Resources["QuickGameCursor"] = Cursors.Hand;
             Results.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((sender, e) => QueueVisibleCover()));
-            Unloaded += delegate { queuedCover?.Abort(); queuedCover = null; waitingCovers.Clear(); };
+            Unloaded += delegate { queuedCover?.Abort(); queuedCover = null; waitingCovers.Clear(); displayedCovers.Clear(); };
             ApplyLook(new QuickLaunchAppearance());
         }
 
@@ -102,6 +103,7 @@ namespace GameShelf
             var cover = (ContentControl)sender;
             cover.DataContextChanged -= CoverDataChanged;
             waitingCovers.Remove(cover);
+            displayedCovers.Remove(cover);
         }
 
         private void CoverDataChanged(object sender, DependencyPropertyChangedEventArgs e) => RequestCover((ContentControl)sender);
@@ -110,9 +112,13 @@ namespace GameShelf
         {
             if (cover.Template?.FindName("CoverImage", cover) is Border image)
                 image.BeginAnimation(OpacityProperty, null);
-            if (UsePreloadedArtwork && cover.DataContext is Game game && game.HasArtwork)
+            displayedCovers.Remove(cover);
+            if (UsePreloadedArtwork && cover.DataContext is Game game && (Columns == 1 ? game.HasArtwork :
+                Results.IsAncestorOf(cover) && cover.RenderSize.Height > 0 &&
+                new Rect(Results.RenderSize).IntersectsWith(cover.TransformToAncestor(Results).TransformBounds(new Rect(cover.RenderSize)))))
             {
                 waitingCovers.Remove(cover);
+                if (Columns > 1) displayedCovers.Add(cover);
                 cover.Tag = "Show artwork";
                 return;
             }
@@ -129,7 +135,7 @@ namespace GameShelf
 
         internal void QueueVisibleCover()
         {
-            if (coverLoadingPaused || !IsVisible || queuedCover != null || waitingCovers.Count == 0) return;
+            if (coverLoadingPaused || !IsVisible || queuedCover != null || waitingCovers.Count + displayedCovers.Count == 0) return;
             queuedCover = Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(LoadVisibleCover));
         }
 
@@ -139,13 +145,23 @@ namespace GameShelf
             if (coverLoadingPaused || !IsVisible || !(Results.Template.FindName("ResultsScroll", Results) is ScrollViewer scroll) ||
                 !(scroll.Template.FindName("PART_ScrollContentPresenter", scroll) is FrameworkElement viewport)) return;
             var bounds = new Rect(viewport.RenderSize);
-            var cover = waitingCovers.FirstOrDefault(item => item.IsVisible && viewport.IsAncestorOf(item) &&
-                (!UsePreloadedArtwork || item.DataContext is Game game && game.HasArtwork) &&
-                bounds.IntersectsWith(item.TransformToAncestor(viewport).TransformBounds(new Rect(item.RenderSize))));
+            bool InView(ContentControl item) => item.IsVisible && viewport.IsAncestorOf(item) &&
+                bounds.IntersectsWith(item.TransformToAncestor(viewport).TransformBounds(new Rect(item.RenderSize)));
+            // The tiled UniformGrid retains its children while scrolling. Release their image bindings.
+            displayedCovers.RemoveWhere(item =>
+            {
+                if (InView(item)) return false;
+                item.Tag = null;
+                waitingCovers.Add(item);
+                return true;
+            });
+            var cover = waitingCovers.FirstOrDefault(InView);
             if (cover == null) return;
             waitingCovers.Remove(cover);
+            if (Columns > 1) displayedCovers.Add(cover);
             double motion = UiMotion.Speed(cover);
-            if (motion > 0 && cover.Template.FindName("CoverImage", cover) is Border image)
+            if (motion > 0 && !(UsePreloadedArtwork && cover.DataContext is Game game && game.HasArtwork) &&
+                cover.Template.FindName("CoverImage", cover) is Border image)
                 image.BeginAnimation(OpacityProperty, UiMotion.Ease(.05, 1, 210, motion));
             cover.Tag = "Show artwork";
             QueueVisibleCover();

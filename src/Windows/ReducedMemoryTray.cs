@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Linq;
+using System.Security.AccessControl;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -80,8 +81,8 @@ namespace GameShelf
             if (args.Length < 3 || !Guid.TryParseExact(args[1], "N", out _) || !int.TryParse(args[2], out int ownerId))
                 return true;
             using (var owner = Process.GetProcessById(ownerId))
-            using (var reveal = EventWaitHandle.OpenExisting(ViewSignalPrefix + args[1]))
-            using (var shared = MemoryMappedFile.OpenExisting(ViewSignalPrefix + args[1] + ".Activity"))
+            using (var reveal = EventWaitHandle.OpenExisting(ViewSignalPrefix + args[1], EventWaitHandleRights.Synchronize))
+            using (var shared = MemoryMappedFile.OpenExisting(ViewSignalPrefix + args[1] + ".Activity", MemoryMappedFileRights.ReadWrite))
             using (var sample = shared.CreateViewAccessor(0, SharedStatusSize))
                 DesktopHost.RunReducedMemoryWindow(reveal, sample, owner, args.Skip(3).ToArray());
             return true;
@@ -123,7 +124,7 @@ namespace GameShelf
                 }, null, Timeout.Infinite, false);
                 try
                 {
-                    if (atSignIn && preferences.StartupInTray) host.ResumeTray();
+                    if (atSignIn && preferences.StartupInTray) host.ResumeTray(preferences);
                     else host.ShowWindow();
                     Forms.Application.Run();
                 }
@@ -136,10 +137,10 @@ namespace GameShelf
             }
         }
 
-        private void ResumeTray()
+        private void ResumeTray(LibraryPreferences preferences = null)
         {
-            catalog = new GameCatalog(profileDirectory);
-            var preferences = LibraryPreferences.Load(catalog.PreferencesFile);
+            preferences = preferences ?? LibraryPreferences.Load(Path.Combine(profileDirectory, "preferences.json"));
+            catalog = new GameCatalog(profileDirectory, preferences);
 #if !APPDEX_MANUAL_DOWNLOAD
             updateNotices.SetEnabled(!preferences.DisableUpdateNotifications);
 #endif
@@ -349,7 +350,7 @@ namespace GameShelf
                     if (background)
                     {
                         scanningActivity = true;
-                        scan = new ActivityBook.ProcessScan(target.Games);
+                        scan = activity.PreparePoll(target.Games);
                         await Task.Run(() => scan.Read(session));
                         if (target != catalog || !scan.IsCurrent(target.Games)) return;
                     }

@@ -75,7 +75,6 @@
       <UniformGrid Columns="{DynamicResource QuickTileColumns}"/>
     </ItemsPanelTemplate>
     <Style x:Key="QuickCover" TargetType="ContentControl">
-      <Setter Property="Tag" Value="{DynamicResource QuickCoverInitialTag}"/>
       <EventSetter Event="Loaded" Handler="CoverLoaded"/>
       <EventSetter Event="Unloaded" Handler="CoverUnloaded"/>
       <Setter Property="Template"><Setter.Value>

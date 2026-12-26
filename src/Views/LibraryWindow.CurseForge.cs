@@ -74,15 +74,20 @@ namespace GameShelf
             var rows = new StackPanel();
             AnimateThunderstoreList(rows);
             var cards = new List<(FrameworkElement Row, string Name)>();
-            foreach (var profile in profiles.Where(item => curse && item.DirectUri == null && item.Shortcut == null))
+            var choices = profiles.Select(profile =>
             {
-                string linked = game?.Settings.LaunchProfiles.FirstOrDefault(item => SameMinecraftProfile(item, profile))?.CurseForgeShortcut;
-                if (CurseForgeProfiles.IsShortcut(linked)) profile.Shortcut = linked;
-            }
-            foreach (var profile in profiles.OrderByDescending(ProfileReady).ThenBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
+                var linked = game?.Settings.LaunchProfiles.FirstOrDefault(item => SameMinecraftProfile(item, profile));
+                if (curse && profile.DirectUri == null && profile.Shortcut == null && CurseForgeProfiles.IsShortcut(linked?.CurseForgeShortcut))
+                    profile.Shortcut = linked.CurseForgeShortcut;
+                return (Profile: profile, Saved: linked, Ready: ProfileReady(profile));
+            }).OrderByDescending(choice => choice.Ready).ThenBy(choice => choice.Profile.Name, StringComparer.CurrentCultureIgnoreCase);
+            bool anyReady = false;
+            foreach (var choice in choices)
             {
-                bool ready = ProfileReady(profile);
-                var saved = game?.Settings.LaunchProfiles.FirstOrDefault(item => SameMinecraftProfile(item, profile));
+                var profile = choice.Profile;
+                bool ready = choice.Ready;
+                anyReady |= ready;
+                var saved = choice.Saved;
                 bool added = saved != null;
                 string state = ready ? "Ready to launch" : curse ? "Install or update CurseForge, or link a shortcut" :
                     profile.Launcher == null ? "Install or repair Modrinth" : profile.Id == null ? "Update Modrinth to launch directly" : "Finish installing in Modrinth";
@@ -135,7 +140,7 @@ namespace GameShelf
                 ShowMinecraftProfiles(provider, target, profiles, result);
             });
             addAll.ToolTip = "Adds only instances marked Ready to launch.";
-            addAll.IsEnabled = profiles.Any(ProfileReady);
+            addAll.IsEnabled = anyReady;
             footerButtons.Children.Add(addAll);
             DockPanel.SetDock(done, Dock.Right);
             var footer = new DockPanel { Margin = new Thickness(0, 8, 0, 0), Children = { done, footerButtons } };
@@ -191,26 +196,36 @@ namespace GameShelf
             ShowPanel("Add instance", choices, choices.Children[0] as UIElement, centered: true);
         }
 
-        private void OpenModManager(string provider)
+        private static string FindModManager(string provider)
         {
+            string launcher = provider == "Modrinth" ? ModrinthProfiles.FindLauncher() : ModrinthProfiles.RegisteredLauncher(provider.ToLowerInvariant());
+            if (launcher != null) return launcher;
+            string shortcutName = provider == "Thunderstore" ? "Thunderstore Mod Manager.lnk" : provider == "Modrinth" ? "Modrinth App.lnk" : "CurseForge.lnk";
+            foreach (var folder in new[] { Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms) })
+            {
+                if (!Directory.Exists(folder)) continue;
+                launcher = Directory.EnumerateFiles(folder, shortcutName, SearchOption.AllDirectories).FirstOrDefault();
+                if (launcher != null) return launcher;
+            }
+            return null;
+        }
+
+        private bool findingModManager;
+
+        private async void OpenModManager(string provider)
+        {
+            if (findingModManager) return;
+            findingModManager = true;
             try
             {
-                string launcher = provider == "Modrinth" ? ModrinthProfiles.FindLauncher() : ModrinthProfiles.RegisteredLauncher(provider.ToLowerInvariant());
-                if (launcher == null)
-                {
-                    string shortcutName = provider == "Thunderstore" ? "Thunderstore Mod Manager.lnk" : provider == "Modrinth" ? "Modrinth App.lnk" : "CurseForge.lnk";
-                    foreach (var folder in new[] { Environment.GetFolderPath(Environment.SpecialFolder.Programs),
-                        Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms) })
-                    {
-                        if (!Directory.Exists(folder)) continue;
-                        launcher = Directory.EnumerateFiles(folder, shortcutName, SearchOption.AllDirectories).FirstOrDefault();
-                        if (launcher != null) break;
-                    }
-                }
+                string launcher = await Task.Run(() => FindModManager(provider));
+                if (libraryClosed) return;
                 if (launcher == null) throw new InvalidOperationException("Install or repair " + provider + " first.");
                 using (Process.Start(new ProcessStartInfo(launcher) { UseShellExecute = true })) { }
             }
-            catch (Exception error) { AnnounceError(error.Message); }
+            catch (Exception error) { if (!libraryClosed) AnnounceError(error.Message); }
+            finally { findingModManager = false; }
         }
 
         private string PickCurseForgeShortcut(string name)

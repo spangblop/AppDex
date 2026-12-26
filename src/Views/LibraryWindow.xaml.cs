@@ -105,8 +105,8 @@ namespace GameShelf
             internal LaunchProfile Profile;
         }
 
-        internal LibraryWindow(Action<Game> launchGame)
-            : this(launchGame, new GameCatalog(AppBuild.DataDirectory))
+        internal LibraryWindow(LibraryPreferences startupPreferences)
+            : this(Game.Launch, new GameCatalog(AppBuild.DataDirectory, startupPreferences), startupPreferences)
         {
             try
             {
@@ -120,10 +120,13 @@ namespace GameShelf
         }
 
         internal LibraryWindow(Action<Game> launchGame, GameCatalog catalog)
+            : this(launchGame, catalog, LibraryPreferences.Load(catalog.PreferencesFile)) { }
+
+        private LibraryWindow(Action<Game> launchGame, GameCatalog catalog, LibraryPreferences startupPreferences)
         {
             this.catalog = catalog;
             launch = launchGame;
-            preferences = LibraryPreferences.Load(catalog.PreferencesFile);
+            preferences = startupPreferences;
             preferenceWriter = new PreferenceWriter(catalog.PreferencesFile, error =>
             {
                 if (!Dispatcher.HasShutdownStarted)
@@ -159,7 +162,7 @@ namespace GameShelf
             {
                 if (switchingScope) return;
                 if (!libraryVisible || libraryNeedsRender || tileDrag != null) RenderLibrary();
-                else RenderArrangement(Games.ToDictionary(game => game.Id));
+                else RenderArrangement(libraryById, reuseTiles: true);
             };
             SortPicker.SelectionChanged += delegate
             {
@@ -182,6 +185,7 @@ namespace GameShelf
             PreviewMouseDown += DismissTilePlayMenuOnClick;
             Body.SizeChanged += delegate { ResizeLibrary(); };
             LibraryScroll.SizeChanged += delegate { ResizeTiles(); };
+            Covers.SizeChanged += delegate { UpdateTileViewport(); };
             PreviewMouseMove += MoveTilePointer;
             PreviewMouseLeftButtonUp += ReleaseTilePointer;
             LostMouseCapture += TileCaptureLost;
@@ -195,6 +199,7 @@ namespace GameShelf
             LibraryScroll.ScrollChanged += delegate(object sender, ScrollChangedEventArgs e)
             {
                 if (e.ViewportWidthChange != 0 || IsCinematic && e.ViewportHeightChange != 0) ResizeTiles();
+                else UpdateTileViewport();
             };
             SourceInitialized += delegate { ApplyWindowChrome(); };
             IsVisibleChanged += delegate { SetLibraryVisible(IsVisible); };
@@ -209,8 +214,7 @@ namespace GameShelf
             {
                 libraryClosed = true;
                 pendingLibraryPreload?.Abort();
-                artworkQueue.Clear();
-                queuedArtwork.Clear();
+                ClearArtworkCache();
                 CloseTilePlayMenu();
                 ClearArtworkHover();
                 trayArtworkCleanup.Stop();
@@ -283,11 +287,23 @@ namespace GameShelf
             catch (Exception error) { AnnounceError("Couldn't open settings. " + error.Message); }
         }
 
-        private void LoadCustomCornerArtwork()
+        private int cornerRevision;
+
+        private async void LoadCustomCornerArtwork()
         {
-            if (!File.Exists(catalog.CornerArtworkFile)) return;
-            try { SetCustomCornerArtwork(GameCatalog.ReadSizedPicture(catalog.CornerArtworkFile, 1920)); }
-            catch (Exception error) { AnnounceError("Couldn't load the custom corner artwork. " + error.Message); }
+            int revision = ++cornerRevision;
+            string path = catalog.CornerArtworkFile;
+            try
+            {
+                var image = await Task.Run(() => File.Exists(path) ? GameCatalog.ReadSizedPicture(path, 1920) : null);
+                if (image != null && revision == cornerRevision && libraryVisible && !libraryClosed)
+                    SetCustomCornerArtwork(image);
+            }
+            catch (Exception error)
+            {
+                if (revision == cornerRevision && libraryVisible && !libraryClosed)
+                    AnnounceError("Couldn't load the custom corner artwork. " + error.Message);
+            }
         }
 
         private void ChooseCustomCornerArtwork(SettingsPane settings)
@@ -319,6 +335,7 @@ namespace GameShelf
 
         private void SetCustomCornerArtwork(System.Windows.Media.ImageSource artwork)
         {
+            cornerRevision++;
             customCornerArtwork = artwork;
             ClearArtworkHover();
             if (artwork != null) HoverBackdrop.ShowArtwork(artwork, 0, 1);
@@ -375,19 +392,9 @@ namespace GameShelf
             startup = registration;
             bool registered = startup.IsRegistered();
             var current = registered ? (preferences.StartupInTray ? StartupMode.LaunchInTray : StartupMode.LaunchApp) : StartupMode.None;
-            var selected = preferences.StartupChoice ?? (registered || AppBuild.IsPreview ? current : StartupMode.LaunchApp);
-            RefreshStartupPicker(current);
+            // Reflect the current Windows registration. Creating a startup shortcut requires an explicit selection.
+            SaveStartupChoice(current);
             StartupPicker.IsEnabled = true;
-            try
-            {
-                bool enable = selected != StartupMode.None;
-                if (enable != registered) startup.SetRegistered(enable);
-                SaveStartupChoice(selected);
-            }
-            catch (Exception error)
-            {
-                StartupPicker.ToolTip = AppError.Message("Couldn't set startup mode. " + error.Message);
-            }
         }
 
         private void SaveStartupChoice(StartupMode selection)
@@ -574,8 +581,10 @@ namespace GameShelf
 
         internal void ShowActivity(ActivityBook book)
         {
+            bool layoutChanged = trackedActivity != book;
             trackedActivity = book;
             bool resort = false;
+            bool playtimeChanged = false;
             foreach (Game game in Games)
             {
                 book.Games.TryGetValue(game.Id, out GameActivity activity);
@@ -586,21 +595,27 @@ namespace GameShelf
                     ticks = steamTicks;
                 resort |= (preferences.Sort == 0 && game.Launches != launches) ||
                     (preferences.Sort == 1 && game.PlayTicks / TimeSpan.TicksPerMinute != ticks / TimeSpan.TicksPerMinute);
-                game.UpdateStatistics(launches, ticks, activity?.Active.Length > 0);
+                playtimeChanged |= game.PlayTicks != ticks;
+                bool active = activity?.Active.Length > 0;
+                layoutChanged |= game.Playing != active || game.Launches != launches;
+                game.UpdateStatistics(launches, ticks, active);
                 game.UpdatePlaySession(activity);
             }
             var newLaunches = book.TakeNewLaunches();
             if (catalog.LoadError == null && FreddyEasterEgg.TryArm(preferences, book, Games, newLaunches))
             {
                 SaveFreddyScareState();
-                resort = true;
+                activityOrderDirty = true;
             }
-            activityOrderDirty |= resort;
+            if (resort && libraryVisible && !activityOrderDirty && !libraryNeedsRender && tileDrag == null &&
+                !ExperimentalLayout && !massEditMode && libraryById.Count == catalog.Games.Count)
+                RenderArrangement(libraryById, reuseTiles: true);
+            else activityOrderDirty |= resort;
             if (activityOrderDirty && tileDrag == null) RenderLibrary();
             else
             {
-                UpdateTotalPlaytime();
-                if (libraryVisible) RefreshLayoutDetails();
+                if (playtimeChanged) UpdateTotalPlaytime();
+                if (libraryVisible && (layoutChanged || playtimeChanged)) RefreshLayoutDetails();
             }
             if (pending.Count == 0) return;
             foreach (var entry in pending.Where(entry => entry.Key.Launching && entry.Key.Playing).ToArray())
