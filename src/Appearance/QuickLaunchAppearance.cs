@@ -28,6 +28,8 @@ namespace GameShelf
         [DataMember(EmitDefaultValue = false)] public bool ManualTileOrder;
         [DataMember(EmitDefaultValue = false)] public List<string> TileOrder = new List<string>();
         [DataMember(EmitDefaultValue = false)] public bool SelectedGamesOnly;
+        [DataMember(EmitDefaultValue = false)] public bool PinnedGamesOnly;
+        [DataMember(EmitDefaultValue = false)] public bool RecentlyPlayedOnly;
         [DataMember(EmitDefaultValue = false)] public List<string> SelectedGameIds = new List<string>();
         [DataMember] public bool HideArtwork;
 
@@ -42,6 +44,8 @@ namespace GameShelf
             if (TileColumns < 2 || TileColumns > 4) TileColumns = 0;
             TileOrder = NormalizeIds(TileOrder);
             SelectedGameIds = NormalizeIds(SelectedGameIds);
+            if (PinnedGamesOnly) SelectedGamesOnly = false;
+            if (RecentlyPlayedOnly) PinnedGamesOnly = SelectedGamesOnly = false;
         }
 
         private static int NormalizeValue(int value, int fallback, int minimum, int maximum) =>
@@ -50,7 +54,7 @@ namespace GameShelf
         private static List<string> NormalizeIds(List<string> ids) =>
             (ids ?? Enumerable.Empty<string>()).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
 
-        internal bool UsesManualOrder => Layout == QuickLaunchLayout.Tiles && ManualTileOrder;
+        internal bool UsesManualOrder => Layout == QuickLaunchLayout.Tiles && ManualTileOrder && !RecentlyPlayedOnly;
 
         internal IOrderedEnumerable<Game> OrderTiles(IEnumerable<Game> games)
         {
@@ -60,10 +64,14 @@ namespace GameShelf
                 .ThenBy(game => game.Name, StringComparer.CurrentCultureIgnoreCase);
         }
 
-        internal IEnumerable<Game> VisibleGames(IEnumerable<Game> games)
+        internal IEnumerable<Game> VisibleGames(IEnumerable<Game> games, IEnumerable<string> pinnedIds, bool? pinnedOverride = null, bool? recentOverride = null)
         {
-            if (!SelectedGamesOnly) return games;
-            var ids = new HashSet<string>(SelectedGameIds, StringComparer.Ordinal);
+            if (recentOverride ?? RecentlyPlayedOnly)
+                return games.Where(game => game.LastPlayedTicks > 0).OrderByDescending(game => game.LastPlayedTicks)
+                    .ThenBy(game => game.Name, StringComparer.CurrentCultureIgnoreCase);
+            bool pinnedOnly = pinnedOverride ?? PinnedGamesOnly;
+            if (!pinnedOnly && !SelectedGamesOnly) return games;
+            var ids = new HashSet<string>(pinnedOnly ? pinnedIds : SelectedGameIds, StringComparer.Ordinal);
             return games.Where(game => ids.Contains(game.Id));
         }
 

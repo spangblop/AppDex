@@ -19,6 +19,7 @@ namespace GameShelf
         private TextBox feedbackFocus;
         private Action feedbackBack;
         private bool feedbackSending;
+        private Func<string, bool, Task<HttpStatusCode>> removalFeedbackSender = SendFeedback;
         private bool feedbackDraftDirty;
         private FeedbackDraft feedbackDraft;
         private readonly DispatcherTimer feedbackDraftSave = new DispatcherTimer(DispatcherPriority.Background)
@@ -43,6 +44,78 @@ namespace GameShelf
         }
 
         private void OpenFeedbackFromHeader(object sender, RoutedEventArgs e) => OpenFeedback(ClosePanel);
+
+        private void ShowRemovalFeedback(bool deleteData)
+        {
+            var reason = new TextBox { MaxLength = FeedbackLimit - 32, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MinHeight = 100, Padding = new Thickness(9, 7, 9, 7),
+                Margin = new Thickness(0, 0, 0, 9) };
+            reason.SetResourceReference(Control.ForegroundProperty, "AppText");
+            reason.SetResourceReference(Control.BackgroundProperty, "AppControl");
+            reason.SetResourceReference(Control.BorderBrushProperty, "AppEdge");
+            reason.SetResourceReference(TextBox.CaretBrushProperty, "AppText");
+            AutomationProperties.SetName(reason, "Optional reason for deleting AppDex");
+            var nah = SmallButton("Nah");
+            nah.Margin = new Thickness(0, 0, 7, 0);
+            var submit = SmallButton("Submit");
+            submit.SetResourceReference(BackgroundProperty, "AppAccent");
+            submit.SetResourceReference(ForegroundProperty, "AppAccentInk");
+            submit.IsEnabled = false;
+            var status = ToolsNote("");
+            AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+            var panel = new StackPanel { MaxWidth = 470, Children = { reason,
+                ToolsNote("Optional. Submit sends your reason and AppDex build number to the developer."),
+                new WrapPanel { Children = { nah, submit } }, status } };
+            bool sent = false;
+            void ContinueRemoval()
+            {
+                if (!panelOpen || !ReferenceEquals(DrawerContent.Content, panel)) return;
+                if (HasBackupOperation || HasFeedbackSubmission) { status.Text = "Wait for the current operation to finish."; return; }
+                if (QuitRequested == null) { AppError.Write(status, "The application host is unavailable."); return; }
+                nah.IsEnabled = submit.IsEnabled = false;
+                try
+                {
+                    if (deleteData) AppDataReset.StageRemoval(ProfileFolder);
+                    else AppDataReset.StageApplicationRemoval(ProfileFolder);
+                    QuitRequested.Invoke();
+                }
+                catch (Exception error)
+                {
+                    AppError.Write(status, "Couldn't prepare removal. " + error.Message);
+                    nah.IsEnabled = true;
+                    submit.IsEnabled = !sent && !string.IsNullOrWhiteSpace(reason.Text);
+                }
+            }
+            reason.TextChanged += delegate { submit.IsEnabled = !feedbackSending && !sent && !string.IsNullOrWhiteSpace(reason.Text); };
+            nah.Click += delegate { ContinueRemoval(); };
+            submit.Click += async delegate
+            {
+                if (feedbackSending || sent || string.IsNullOrWhiteSpace(reason.Text)) return;
+                feedbackSending = true;
+                reason.IsEnabled = nah.IsEnabled = submit.IsEnabled = false;
+                status.SetResourceReference(ForegroundProperty, "AppMuted");
+                status.Text = "Sending feedback…";
+                try
+                {
+                    var code = await removalFeedbackSender("Removal feedback\n" + reason.Text.Trim(), true);
+                    sent = (int)code >= 200 && (int)code < 300;
+                    if (!sent) AppError.Write(status, "Couldn't send feedback. Try again or choose Nah to continue.");
+                }
+                catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException || error is IOException)
+                {
+                    AppError.Write(status, "Couldn't reach the feedback service. Try again or choose Nah to continue.");
+                }
+                finally
+                {
+                    feedbackSending = false;
+                    reason.IsEnabled = nah.IsEnabled = true;
+                    submit.IsEnabled = !sent && !string.IsNullOrWhiteSpace(reason.Text);
+                }
+                if (sent) ContinueRemoval();
+            };
+            ShowPanel("Any specific reason for deleting?", panel, reason, centered: true);
+            Drawer.Width = Math.Min(Drawer.Width, 510);
+        }
 
         private void OpenFeedback(Action back)
         {

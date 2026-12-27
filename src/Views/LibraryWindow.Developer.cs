@@ -73,6 +73,18 @@ namespace GameShelf
             history.HorizontalAlignment = HorizontalAlignment.Left;
             history.Margin = new Thickness(0, 10, 0, 0);
             history.Click += async delegate { await OpenUpdateHistory(); };
+            var simulateBlockage = SmallButton(simulateNextUpdateFailure ? "Cancel simulated update failure" :
+                "Simulate update blockage (test)");
+            simulateBlockage.HorizontalAlignment = HorizontalAlignment.Left;
+            simulateBlockage.Margin = new Thickness(0, 10, 0, 0);
+            var simulationNote = DeveloperNote("The next install attempt will stop before downloading and send one labeled test report to Formspree. No system security settings are changed.");
+            simulateBlockage.Click += delegate
+            {
+                simulateNextUpdateFailure = !simulateNextUpdateFailure;
+                simulateBlockage.Content = simulateNextUpdateFailure ? "Cancel simulated update failure" :
+                    "Simulate update blockage (test)";
+                if (simulateNextUpdateFailure) Announce("Next update attempt will send a test failure report.");
+            };
 #endif
             var toast = SmallButton("Test toast notification");
             toast.HorizontalAlignment = HorizontalAlignment.Left;
@@ -123,7 +135,7 @@ namespace GameShelf
                 DeveloperNote("Cyan shows reorder slots in Custom order, green shows grouping zones, and amber shows pin targets."),
                 frameTiming, trayMemory, memory,
 #if !APPDEX_MANUAL_DOWNLOAD
-                check, status, testUpdate, history,
+                check, status, testUpdate, history, simulateBlockage, simulationNote,
 #endif
                 toast, whatsNew, firstOpen, feedback, primeFreddy, reset,
                 CreateEasterEggDeveloperToggle(feedback)
@@ -150,10 +162,10 @@ namespace GameShelf
             });
         }
 
-        private void ConfirmResetAppData()
+        private void ConfirmResetAppData(Action back = null)
         {
             var status = DeveloperNote("");
-            var cancel = ToolButton("Cancel", OpenDeveloperSettings);
+            var cancel = ToolButton("Cancel", back ?? (Action)OpenDeveloperSettings);
             var reset = ToolButton("Reset everything");
             reset.SetResourceReference(BackgroundProperty, "AppDanger");
             reset.SetResourceReference(BorderBrushProperty, "AppDanger");
@@ -175,8 +187,33 @@ namespace GameShelf
                 }
             };
             ShowPanel("Reset app data?", new StackPanel { Children = {
-                DeveloperNote("This permanently removes all imported apps, playtime, artwork, presets, hotkeys, settings and internal restore copies. AppDex will restart as a fresh install. Your installed games and backups exported elsewhere will stay."),
+                DeveloperNote("This permanently removes imported apps, playtime, artwork, presets, hotkeys, settings and internal restore copies. AppDex will restart as a fresh install. Installed games, automatic backups and exported backups remain available."),
                 new WrapPanel { Children = { cancel, reset } }, status
+            } }, cancel, centered: true);
+        }
+
+        private void ConfirmRemoveAppDex(Action back)
+        {
+            var status = DeveloperNote("");
+            var cancel = ToolButton("Cancel", back);
+            var keepData = ToolButton("Delete AppDex");
+            var removeData = ToolButton("Delete AppDex and its data");
+            removeData.SetResourceReference(BackgroundProperty, "AppDanger");
+            removeData.SetResourceReference(BorderBrushProperty, "AppDanger");
+            removeData.Foreground = System.Windows.Media.Brushes.Black;
+            void Remove(bool deleteData)
+            {
+                if (HasBackupOperation || HasFeedbackSubmission) { status.Text = "Wait for the current operation to finish."; return; }
+                if (QuitRequested == null) { AppError.Write(status, "The application host is unavailable."); return; }
+                ShowRemovalFeedback(deleteData);
+            }
+            keepData.Click += delegate { Remove(false); };
+            removeData.Click += delegate { Remove(true); };
+            ShowPanel("Delete AppDex?", new StackPanel { Children = {
+                DeveloperNote("You can keep your AppDex data for a future reinstall, or permanently delete it. Neither option affects installed games, game saves, mods, or data outside AppDex."),
+                DeveloperNote("Deleting AppDex and its data removes your saved playtime, library, settings, keybinds, custom artwork and automatic backups."),
+                DeveloperNote("AppDex will close and File Explorer will select its executable for you to delete."),
+                new WrapPanel { Children = { keepData, removeData, cancel } }, status
             } }, cancel, centered: true);
         }
 

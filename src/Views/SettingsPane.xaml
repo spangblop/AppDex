@@ -74,14 +74,16 @@
                   </ComboBox>
                   <TextBlock x:Name="AfterLaunchWarning" Style="{StaticResource PlaytimeWarning}" AutomationProperties.LiveSetting="Polite"/>
                   <Label Content="Quick Launch shortcut" Padding="4,12,0,5" Foreground="{DynamicResource AppText}"
-                      Target="{Binding ElementName=QuickModifiers}"/>
-                  <DockPanel Margin="4,0">
-                    <Button DockPanel.Dock="Right" Content="Save shortcut" Style="{DynamicResource ActionButton}" Click="SaveQuickShortcut" Margin="8,0,0,0"/>
-                    <ComboBox x:Name="QuickKey" DockPanel.Dock="Right" Width="58" Margin="8,0,0,0"
-                        AutomationProperties.Name="Quick Launch key"/>
-                    <ComboBox x:Name="QuickModifiers" Height="32" SelectionChanged="ChangeQuickModifiers"
-                        AutomationProperties.Name="Quick Launch modifiers"/>
-                  </DockPanel>
+                      Target="{Binding ElementName=QuickShortcutButton}"/>
+                  <WrapPanel Margin="4,0">
+                    <Button x:Name="QuickShortcutButton" MinWidth="132" MinHeight="32" Margin="0,0,6,4" Style="{DynamicResource ActionButton}"
+                        Click="BeginQuickShortcutCapture" LostKeyboardFocus="CancelQuickShortcutCapture"
+                        AutomationProperties.HelpText="Click to record a new Quick Launch shortcut."/>
+                    <Button x:Name="ClearQuickShortcutButton" Content="Clear" Style="{DynamicResource ActionButton}" Click="ClearQuickShortcut" Margin="0,0,6,4"/>
+                    <Button Content="Save shortcut" Style="{DynamicResource ActionButton}" Click="SaveQuickShortcut" Margin="0,0,0,4"/>
+                  </WrapPanel>
+                  <TextBlock Text="Click the shortcut to record a new key combination." Foreground="{DynamicResource AppMuted}"
+                      TextWrapping="Wrap" Margin="4,0,4,0"/>
                   <TextBlock x:Name="QuickShortcutStatus" TextWrapping="Wrap" Margin="4,4,4,0" Visibility="Collapsed"
                       AutomationProperties.LiveSetting="Polite"/>
                   <Button Content="Shortcut Manager" Style="{DynamicResource ActionButton}" HorizontalAlignment="Left"
@@ -124,17 +126,63 @@
                   <CheckBox x:Name="UiSoundsToggle" Content="UI sounds" Style="{StaticResource SettingSwitch}"
                       Checked="ChangeUiSounds" Unchecked="ChangeUiSounds"
                       AutomationProperties.HelpText="Play quiet sounds when hovering over game tiles, dropping tiles, launching games, or showing an error."/>
-                  <CheckBox x:Name="HoverArtworkToggle" Content="Show game artwork on hover" Style="{StaticResource SettingSwitch}"
-                      Checked="ChangeHoverArtwork" Unchecked="ChangeHoverArtwork"
-                      AutomationProperties.HelpText="Show the hovered game's artwork in the Library corners, or fade in the top result when idle."/>
-                  <TextBlock Text="Custom corner artwork" Margin="5,8,0,3"/>
-                  <TextBlock Text="Show one image in the Library corners all the time." Margin="5,0,0,7"
-                      Foreground="{DynamicResource AppMuted}" TextWrapping="Wrap"/>
-                  <WrapPanel Margin="5,0,0,0">
-                    <Button x:Name="ChooseCornerArtworkButton" Content="Choose image…" Click="ChooseCornerArtwork" Style="{StaticResource ActionButton}"/>
-                    <Button x:Name="ClearCornerArtworkButton" Content="Remove override" Click="ClearCornerArtwork" Style="{StaticResource ActionButton}"
-                        Margin="6,0,0,0" Visibility="Collapsed"/>
-                  </WrapPanel>
+                  <DockPanel>
+                    <Button x:Name="ArtworkSettingsButton" DockPanel.Dock="Right" Content="Customize…" Click="ToggleArtworkSettings"
+                        Style="{StaticResource ActionButton}" Margin="5,3,4,3" VerticalAlignment="Center"
+                        AutomationProperties.Name="Background artwork settings"/>
+                    <CheckBox x:Name="HoverArtworkToggle" Content="Show artwork in background" Style="{StaticResource SettingSwitch}"
+                        Checked="ChangeHoverArtwork" Unchecked="ChangeHoverArtwork"
+                        AutomationProperties.HelpText="Use the hovered game's artwork or the top library result when idle."/>
+                  </DockPanel>
+                  <Border x:Name="ArtworkSettingsPanel" Visibility="Collapsed" BorderBrush="{DynamicResource AppEdge}" BorderThickness="1"
+                      CornerRadius="{DynamicResource AppControlCorner}" Padding="9" Margin="4,2,4,8">
+                    <StackPanel>
+                      <TextBlock Text="Background preview" Foreground="{DynamicResource AppMuted}" Margin="0,0,0,5"/>
+                      <Border Height="120" Background="{DynamicResource AppBackground}" BorderBrush="{DynamicResource AppEdge}" BorderThickness="1"
+                          CornerRadius="{DynamicResource AppControlCorner}" ClipToBounds="True">
+                        <local:LibraryArtworkBackdrop x:Name="ArtworkPreview"/>
+                      </Border>
+                      <Label Content="Layout" Padding="0,8,0,4" Foreground="{DynamicResource AppText}" Target="{Binding ElementName=ArtworkLayoutPicker}"/>
+                      <ComboBox x:Name="ArtworkLayoutPicker" Height="32" SelectionChanged="ChangeArtworkLayout" AutomationProperties.Name="Background layout">
+                        <ComboBoxItem Content="Two corners"/><ComboBoxItem Content="Single image"/><ComboBoxItem Content="Full background"/>
+                      </ComboBox>
+                      <Label x:Name="ArtworkPositionLabel" Content="Position" Padding="0,7,0,4" Foreground="{DynamicResource AppText}"
+                          Target="{Binding ElementName=ArtworkPositionPicker}"/>
+                      <ComboBox x:Name="ArtworkPositionPicker" Height="32" SelectionChanged="ChangeArtworkOptions" AutomationProperties.Name="Background position"/>
+                      <Label Content="Animation" Padding="0,7,0,4" Foreground="{DynamicResource AppText}" Target="{Binding ElementName=ArtworkAnimationPicker}"/>
+                      <ComboBox x:Name="ArtworkAnimationPicker" Height="32" SelectionChanged="ChangeArtworkOptions" AutomationProperties.Name="Background animation">
+                        <ComboBoxItem Content="Slide and fade"/><ComboBoxItem Content="Crossfade"/><ComboBoxItem Content="Zoom and fade"/><ComboBoxItem Content="Instant"/>
+                      </ComboBox>
+                      <WrapPanel Margin="0,9,0,0">
+                        <Button Content="Replay animation" Click="ReplayArtworkPreview" Style="{StaticResource ActionButton}" Margin="0,0,6,0"/>
+                        <Button Content="Restore defaults" Click="ResetArtworkSettings" Style="{StaticResource ActionButton}"/>
+                      </WrapPanel>
+                      <TextBlock Text="Custom background artwork" Margin="0,12,0,3" FontWeight="SemiBold"/>
+                      <TextBlock Text="Show one image in the selected layout all the time." Margin="0,0,0,7"
+                          Foreground="{DynamicResource AppMuted}" TextWrapping="Wrap"/>
+                      <WrapPanel>
+                        <Button x:Name="ChooseCornerArtworkButton" Content="Choose image…" Click="ChooseCornerArtwork" Style="{StaticResource ActionButton}"/>
+                        <Button x:Name="ClearCornerArtworkButton" Content="Remove override" Click="ClearCornerArtwork" Style="{StaticResource ActionButton}"
+                            Margin="6,0,0,0" Visibility="Collapsed"/>
+                      </WrapPanel>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                  <TextBlock Text="Library" Style="{StaticResource SettingsHeading}"/>
+                  <CheckBox x:Name="LibraryPaginationToggle" Content="Limit apps per page" Style="{StaticResource SettingSwitch}"
+                      Checked="ChangeLibraryPagination" Unchecked="ChangeLibraryPagination"/>
+                  <DockPanel x:Name="LibraryPageSizePanel" Margin="4,4,4,0">
+                    <TextBox x:Name="LibraryPageSizeInput" DockPanel.Dock="Right" Width="86" Height="32" MaxLength="10"
+                        Style="{StaticResource AppearanceNumberBox}" LostKeyboardFocus="SaveLibraryPageSize" KeyDown="LibraryPageSizeKey"
+                        AutomationProperties.Name="Apps per page"/>
+                    <Label Content="Apps per page" Target="{Binding ElementName=LibraryPageSizeInput}" Padding="0" VerticalContentAlignment="Center"
+                        Foreground="{DynamicResource AppText}"/>
+                  </DockPanel>
+                  <TextBlock x:Name="LibraryPageSizeError" Text="Enter a positive whole number." Visibility="Collapsed"
+                      Foreground="{DynamicResource AppDanger}" Margin="4,5,4,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                 </StackPanel>
               </Border>
               <Border x:Name="LibrarySyncCard" Style="{StaticResource SettingsCard}">
@@ -160,6 +208,17 @@
               <Border x:Name="FreddyScareCard" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
                 <CheckBox x:Name="FreddyScareToggle" Content="Freddy jumpscare" Style="{StaticResource SettingSwitch}"
                     Checked="ChangeFreddyScare" Unchecked="ChangeFreddyScare"/>
+              </Border>
+              <Border Style="{StaticResource SettingsCard}" BorderBrush="{DynamicResource AppDanger}">
+                <Expander x:Name="DangerZoneExpander" IsExpanded="False" Foreground="{DynamicResource AppDanger}">
+                  <Expander.Header><TextBlock Text="Danger zone" FontWeight="SemiBold" Foreground="{DynamicResource AppDanger}"/></Expander.Header>
+                  <StackPanel Margin="0,6,0,0">
+                    <Button Content="Reset all AppDex data…" Click="ResetAppDexData" Style="{StaticResource ActionButton}"
+                        HorizontalAlignment="Left" Foreground="{DynamicResource AppDanger}" Margin="4,4,0,6"/>
+                    <Button Content="Delete AppDex…" Click="RemoveAppDex" Style="{StaticResource ActionButton}"
+                        HorizontalAlignment="Left" Foreground="{DynamicResource AppDanger}" Margin="4,0,0,0"/>
+                  </StackPanel>
+                </Expander>
               </Border>
             </StackPanel>
           </ScrollViewer>

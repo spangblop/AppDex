@@ -38,6 +38,8 @@ namespace GameShelf
                 CheckImports(root);
                 CheckCurseForge(root);
                 CheckSteamPlaytime(root);
+                CheckHistoricalProfiles(root);
+                CheckNewImports(root);
 #if !APPDEX_MANUAL_DOWNLOAD
                 CheckUpdatePolling();
 #endif
@@ -56,6 +58,71 @@ namespace GameShelf
         {
             if (!condition) throw new InvalidOperationException(description);
             Console.WriteLine("PASS " + description);
+        }
+
+        private static void CheckHistoricalProfiles(string root)
+        {
+            string source = @"C:\Users\noah2\AppData\Local\AppDex";
+            var folders = Directory.GetDirectories(Path.Combine(source, "Version backups")).Concat(new[] { source });
+            foreach (string folder in folders)
+            {
+                string copy = Directory.CreateDirectory(Path.Combine(root, Guid.NewGuid().ToString("N"))).FullName;
+                foreach (string file in new[] { "library.json", "websites.json", "preferences.json", "activity.json", "steam-location.json" })
+                {
+                    string original = Path.Combine(folder, file);
+                    if (File.Exists(original)) File.Copy(original, Path.Combine(copy, file));
+                }
+                string settingsPath = Path.Combine(copy, "preferences.json");
+                string activityPath = Path.Combine(copy, "activity.json");
+                var prefs = LibraryPreferences.Load(settingsPath, strict: true);
+                var catalog = new GameCatalog(copy, prefs);
+                Verify(catalog.LoadError == null, "Open historical profile: " + Path.GetFileName(folder));
+                var activity = ActivityBook.Load(activityPath);
+                prefs.Save(settingsPath);
+                activity.Save(activityPath);
+                var loadedPrefs = LibraryPreferences.Load(settingsPath, strict: true);
+                var loadedCatalog = new GameCatalog(copy, loadedPrefs);
+                var loadedActivity = ActivityBook.Load(activityPath);
+                Verify(loadedCatalog.LoadError == null && catalog.Games.Select(game => game.Id).SequenceEqual(loadedCatalog.Games.Select(game => game.Id)) &&
+                    prefs.Pins.SequenceEqual(loadedPrefs.Pins) && prefs.Order.SequenceEqual(loadedPrefs.Order) &&
+                    activity.Games.Count == loadedActivity.Games.Count && activity.Games.All(pair =>
+                        loadedActivity.Games.TryGetValue(pair.Key, out GameActivity value) && value.PlayTicks == pair.Value.PlayTicks &&
+                        value.Launches == pair.Value.Launches && (value.Sessions?.Count ?? 0) == (pair.Value.Sessions?.Count ?? 0)),
+                    "Preserve library identities, settings and playtime on roundtrip: " + catalog.Games.Count + " apps");
+            }
+        }
+
+        private static void CheckNewImports(string root)
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(root, "new-imports")).FullName;
+            string exe = Path.Combine(folder, "Sample.exe");
+            File.WriteAllText(exe, "test fixture only");
+            var shortcut = DesktopShortcut.Read(exe);
+            Verify(shortcut.App.Executable == exe && shortcut.Name == "Sample", "Import a dropped executable");
+            string url = Path.Combine(folder, "Steam.url");
+            File.WriteAllText(url, "[InternetShortcut]\nURL=steam://rungameid/620\n");
+            Verify(DesktopShortcut.Read(url).SteamId() == 620, "Recognize a Steam desktop shortcut");
+            string manifest = Path.Combine(folder, "game.item");
+            string path = folder.Replace("\\", "\\\\");
+            File.WriteAllText(manifest, "{\"DisplayName\":\"Sample\",\"AppName\":\"sample\",\"CatalogItemId\":\"item\",\"CatalogNamespace\":\"ns\",\"InstallLocation\":\"" + path + "\",\"LaunchExecutable\":\"Sample.exe\"}");
+            var legacy = AppDiscovery.ScanEpic(folder, out bool complete);
+            Verify(complete && legacy.Count == 1, "Discover legacy Epic manifest");
+            string preview = Directory.CreateDirectory(Path.Combine(folder, "preview")).FullName;
+            File.WriteAllText(Path.Combine(preview, "installations.jsonl"), "{\"version\":1}\n{\"installationId\":\"sample\",\"complete\":true,\"dir\":\"" + path + "\",\"platform\":\"Windows\",\"namespace\":\"ns\",\"itemId\":\"item\",\"artifactId\":\"sample\",\"launchExecutable\":\"Sample.exe\"}\n");
+            var modern = AppDiscovery.ScanEpicPreview(preview, out complete);
+            Verify(complete && modern.Count == 1 && modern[0].Uri == legacy[0].Uri, "Preserve Epic game identity across launcher migration");
+            var catalog = new GameCatalog(Directory.CreateDirectory(Path.Combine(folder, "profile")).FullName);
+            catalog.SyncEpic(legacy, true);
+            var game = catalog.Games.Single();
+            string id = game.Id;
+            catalog.SyncEpic(modern, true);
+            Verify(catalog.Games.Count == 1 && catalog.Games[0].Id == id, "Avoid duplicate games after Epic launcher migration");
+            catalog.Remove(game);
+            catalog.SyncEpic(modern, true);
+            Verify(catalog.Games.Count == 0, "Respect previously removed Epic games");
+            catalog.RestoreRemovedOnSync(false, true);
+            catalog.SyncEpic(modern, true);
+            Verify(catalog.Games.Count == 1 && catalog.Games[0].Id == id, "Restore previously removed Epic game without losing identity");
         }
 
         private static void Expect<T>(Action action) where T : Exception

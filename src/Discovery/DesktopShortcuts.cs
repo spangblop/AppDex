@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace GameShelf
 {
@@ -54,6 +55,8 @@ namespace GameShelf
                 }
             }
             executable = Environment.ExpandEnvironmentVariables(executable ?? "");
+            if (string.Equals(extension, ".lnk", StringComparison.OrdinalIgnoreCase))
+                executable = CorrectRedirectedProgramFiles(path, executable);
             if (!Path.IsPathRooted(executable) || !string.Equals(Path.GetExtension(executable), ".exe", StringComparison.OrdinalIgnoreCase) ||
                 !File.Exists(executable)) throw new FileNotFoundException("The shortcut doesn't point to an installed Windows app.");
             if (!string.IsNullOrWhiteSpace(workingDirectory))
@@ -64,6 +67,63 @@ namespace GameShelf
                 Name = name, Executable = Path.GetFullPath(executable), Arguments = arguments,
                 WorkingDirectory = workingDirectory == null ? null : Path.GetFullPath(workingDirectory)
             } };
+        }
+
+        private static string CorrectRedirectedProgramFiles(string shortcut, string executable)
+        {
+            if (!Environment.Is64BitOperatingSystem || Environment.Is64BitProcess) return executable;
+            string x86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            string native = Environment.GetEnvironmentVariable("ProgramW6432");
+            if (string.IsNullOrEmpty(x86) || string.IsNullOrEmpty(native) ||
+                !executable.StartsWith(x86 + "\\", StringComparison.OrdinalIgnoreCase)) return executable;
+
+            string original = Path.Combine(native, executable.Substring(x86.Length + 1));
+            // The 32-bit shell can redirect an explicit 64-bit Program Files target.
+            // Confirm the original path stored in LinkInfo before correcting it.
+            return File.Exists(original) && string.Equals(ReadStoredLocalTarget(shortcut), original,
+                StringComparison.OrdinalIgnoreCase) ? original : executable;
+        }
+
+        private static string ReadStoredLocalTarget(string shortcut)
+        {
+            try
+            {
+                using (var reader = new BinaryReader(File.OpenRead(shortcut)))
+                {
+                    if (reader.ReadUInt32() != 76 || reader.BaseStream.Length < 76) return null;
+                    reader.BaseStream.Position = 20;
+                    uint flags = reader.ReadUInt32();
+                    if ((flags & 2) == 0) return null; // HasLinkInfo
+                    reader.BaseStream.Position = 76;
+                    if ((flags & 1) != 0) // HasLinkTargetIDList
+                    {
+                        int idListSize = reader.ReadUInt16();
+                        reader.BaseStream.Position += idListSize;
+                    }
+                    long start = reader.BaseStream.Position;
+                    uint size = reader.ReadUInt32();
+                    uint headerSize = reader.ReadUInt32();
+                    if (headerSize < 28 || headerSize > size || start + size > reader.BaseStream.Length) return null;
+                    if ((reader.ReadUInt32() & 1) == 0) return null; // VolumeIDAndLocalBasePath
+                    reader.BaseStream.Position = start + 16;
+                    uint offset = reader.ReadUInt32();
+                    uint unicodeOffset = 0;
+                    if (headerSize >= 36)
+                    {
+                        reader.BaseStream.Position = start + 28;
+                        unicodeOffset = reader.ReadUInt32();
+                    }
+                    bool unicode = unicodeOffset != 0;
+                    if (unicode) offset = unicodeOffset;
+                    if (offset < headerSize || offset >= size) return null;
+                    reader.BaseStream.Position = start + offset;
+                    int length = (int)Math.Min(size - offset, 65536);
+                    var bytes = reader.ReadBytes(length);
+                    return (unicode ? Encoding.Unicode : Encoding.Default).GetString(bytes).Split('\0')[0];
+                }
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
         }
 
         internal bool IsSteam => Url != null && Url.StartsWith("steam://", StringComparison.OrdinalIgnoreCase);

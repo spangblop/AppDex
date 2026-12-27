@@ -10,6 +10,9 @@ namespace GameShelf
     internal enum StartupMode { LaunchApp, LaunchInTray, None }
     internal enum EasterEggState { Hidden, Unlocked, Armed, Triggered }
     internal enum LibraryLayout { Standard, Editorial, Workshop, Playground, Cinematic }
+    internal enum BackgroundArtworkLayout { Corners, Single, Full }
+    internal enum BackgroundArtworkPosition { TopRight, TopLeft, BottomRight, BottomLeft, Center }
+    internal enum BackgroundArtworkAnimation { Slide, Fade, Zoom, Instant }
 
     [DataContract]
     internal sealed class AppGroup
@@ -52,6 +55,12 @@ namespace GameShelf
         [DataMember(EmitDefaultValue = false)] public bool UiSoundsEnabled;
         [DataMember(EmitDefaultValue = false)] public bool DisableUpdateNotifications;
         [DataMember(EmitDefaultValue = false)] public bool DisableHoverArtwork;
+        [DataMember(EmitDefaultValue = false)] public bool DisableAutomaticBackups;
+        [DataMember(EmitDefaultValue = false)] public bool DisableLibraryPagination;
+        [DataMember(EmitDefaultValue = false)] public int? LibraryPageLimit;
+        [DataMember(EmitDefaultValue = false)] public BackgroundArtworkLayout ArtworkBackgroundLayout;
+        [DataMember(EmitDefaultValue = false)] public BackgroundArtworkPosition ArtworkBackgroundPosition;
+        [DataMember(EmitDefaultValue = false)] public BackgroundArtworkAnimation ArtworkBackgroundAnimation;
         [DataMember(EmitDefaultValue = false)] public EasterEggState EasterEgg;
         [DataMember(EmitDefaultValue = false)] public bool FreddyScareSeen;
         [DataMember(EmitDefaultValue = false)] public bool DisableFreddyScare;
@@ -88,6 +97,8 @@ namespace GameShelf
             get => reducedTrayMemory ?? false;
             set => reducedTrayMemory = value;
         }
+
+        internal int LibraryPageSize => LibraryPageLimit.GetValueOrDefault() > 0 ? LibraryPageLimit.Value : 50;
 
         internal bool GlobalSteamPlaytime => SyncSteamPlaytime;
 
@@ -132,6 +143,9 @@ namespace GameShelf
                             prefs.StartupChoice = null;
                         if (prefs.Appearance == null) prefs.Appearance = AppAppearance.FromLegacyStyle(prefs.Style);
                         prefs.Appearance.Normalize();
+                        if (!Enum.IsDefined(typeof(BackgroundArtworkLayout), prefs.ArtworkBackgroundLayout)) prefs.ArtworkBackgroundLayout = BackgroundArtworkLayout.Corners;
+                        if (!Enum.IsDefined(typeof(BackgroundArtworkPosition), prefs.ArtworkBackgroundPosition)) prefs.ArtworkBackgroundPosition = BackgroundArtworkPosition.TopRight;
+                        if (!Enum.IsDefined(typeof(BackgroundArtworkAnimation), prefs.ArtworkBackgroundAnimation)) prefs.ArtworkBackgroundAnimation = BackgroundArtworkAnimation.Slide;
                         if (!Enum.IsDefined(typeof(LibraryLayout), prefs.CurrentLibraryLayout)) prefs.CurrentLibraryLayout = LibraryLayout.Standard;
                         if (!Enum.IsDefined(typeof(LibraryLayout), prefs.LastExperimentalLayout)) prefs.LastExperimentalLayout = LibraryLayout.Standard;
                         if (prefs.LayoutLooks != null)

@@ -415,6 +415,63 @@ namespace GameShelf
                 throw new IOException("Steam artwork is unavailable for this app.");
         }
 
+        [DataContract]
+        internal sealed class ArtworkTitle
+        {
+            [DataMember(Name = "id")] public uint AppId { get; set; }
+            [DataMember(Name = "name")] public string Name { get; set; }
+        }
+
+        [DataContract]
+        private sealed class ArtworkSearchResults
+        {
+            [DataMember(Name = "items")] public ArtworkTitle[] Items { get; set; }
+        }
+
+        internal static ArtworkTitle[] ReadArtworkSearch(Stream stream)
+        {
+            var results = (ArtworkSearchResults)new DataContractJsonSerializer(typeof(ArtworkSearchResults)).ReadObject(stream);
+            return (results?.Items ?? Array.Empty<ArtworkTitle>()).Where(item => item != null && item.AppId != 0 &&
+                !string.IsNullOrWhiteSpace(item.Name)).GroupBy(item => item.AppId).Select(group => group.First()).Take(12).ToArray();
+        }
+
+        internal static async Task<ArtworkTitle[]> SearchArtwork(string query)
+        {
+            if (string.IsNullOrWhiteSpace(query)) return Array.Empty<ArtworkTitle>();
+            string endpoint = "https://store.steampowered.com/api/storesearch/?l=english&cc=US&term=" + Uri.EscapeDataString(query.Trim());
+            byte[] response = await artworkClient.Value.GetByteArrayAsync(endpoint).ConfigureAwait(false);
+            using (var stream = new MemoryStream(response)) return ReadArtworkSearch(stream);
+        }
+
+        internal sealed class ArtworkChoice
+        {
+            internal string Name;
+            internal BitmapSource Artwork;
+        }
+
+        internal static async Task<ArtworkChoice[]> ArtworkChoices(uint appId)
+        {
+            var variants = new[] { (Name: "Landscape", File: "header.jpg"), (Name: "Portrait", File: "library_600x900.jpg"),
+                (Name: "Wide hero", File: "library_hero.jpg") };
+            var results = await Task.WhenAll(variants.Select(async variant =>
+            {
+                string app = appId.ToString(CultureInfo.InvariantCulture);
+                foreach (string root in new[] { "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/",
+                    "https://cdn.cloudflare.steamstatic.com/steam/apps/" })
+                {
+                    try
+                    {
+                        byte[] data = await artworkClient.Value.GetByteArrayAsync(root + app + "/" + variant.File).ConfigureAwait(false);
+                        using (var stream = new MemoryStream(data)) return new ArtworkChoice {
+                            Name = variant.Name, Artwork = GameCatalog.ReadSizedPicture(stream, 1280) };
+                    }
+                    catch (Exception e) when (e is HttpRequestException || e is TaskCanceledException || IsFileError(e) || e is FormatException) { }
+                }
+                return null;
+            })).ConfigureAwait(false);
+            return results.Where(choice => choice != null).ToArray();
+        }
+
         public static string ActiveUser()
         {
             try

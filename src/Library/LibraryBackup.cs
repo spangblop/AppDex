@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.Serialization.Json;
 using System.Windows.Media.Imaging;
@@ -17,10 +18,63 @@ namespace GameShelf
             "activity.json", "library.json", "websites.json", "preferences.json", "steam-location.json", GameCatalog.CornerArtworkFileName
         };
         private static readonly string[] ArtworkFolders = { "Pictures", WallpaperFolder };
+        private const string AutomaticPrefix = "AppDex-auto-";
+        private const string AutomaticExtension = ".appdexbackup";
+        private const int AutomaticRetention = 7;
+
+        internal static string AutomaticFolder(string profileFolder) =>
+            Path.GetFullPath(profileFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + " Automatic backups";
+
+        private static string[] AutomaticFiles(string profileFolder)
+        {
+            string folder = AutomaticFolder(profileFolder);
+            return !Directory.Exists(folder) ? Array.Empty<string>() : Directory.GetFiles(folder, AutomaticPrefix + "*" + AutomaticExtension)
+                .Where(path => DateTime.TryParseExact(Path.GetFileNameWithoutExtension(path).Substring(AutomaticPrefix.Length),
+                    "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                .OrderByDescending(path => path, StringComparer.Ordinal).ToArray();
+        }
+
+        internal static DateTime? LastAutomaticBackup(string profileFolder)
+        {
+            string latest = AutomaticFiles(profileFolder).FirstOrDefault();
+            return latest == null ? (DateTime?)null : File.GetLastWriteTimeUtc(latest);
+        }
+
+        internal static bool AutomaticBackupDue(string profileFolder, DateTime utcNow)
+        {
+            DateTime? last = LastAutomaticBackup(profileFolder);
+            return !last.HasValue || utcNow - last.Value >= TimeSpan.FromDays(1);
+        }
+
+        internal static string CreateAutomaticBackup(string profileFolder, DateTime utcNow)
+        {
+            if (!AutomaticBackupDue(profileFolder, utcNow)) return null;
+            string folder = AutomaticFolder(profileFolder);
+            Directory.CreateDirectory(folder);
+            FileStream gate;
+            try { gate = new FileStream(Path.Combine(folder, ".backup.lock"), FileMode.OpenOrCreate,
+                FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose); }
+            catch (IOException) { return null; }
+            using (gate)
+            {
+                if (!AutomaticBackupDue(profileFolder, utcNow)) return null;
+                string destination = Path.Combine(folder, AutomaticPrefix + utcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + AutomaticExtension);
+                Export(profileFolder, destination);
+                File.SetLastWriteTimeUtc(destination, utcNow);
+                // Prune only our own dated backups, and only after a new backup succeeds.
+                foreach (string old in AutomaticFiles(profileFolder).Skip(AutomaticRetention))
+                {
+                    try { File.Delete(old); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+                return destination;
+            }
+        }
 
         internal static void Export(string folder, string file)
         {
-            string staging = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            string staging = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file)), ".backup-" + Guid.NewGuid().ToString("N") + ".tmp");
             try
             {
                 var catalog = new GameCatalog(folder);

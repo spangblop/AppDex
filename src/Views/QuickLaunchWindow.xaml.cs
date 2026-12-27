@@ -16,6 +16,8 @@ namespace GameShelf
     public partial class QuickLaunchWindow : Window
     {
         private Game[] library = Array.Empty<Game>();
+        private Game[] allGames = Array.Empty<Game>();
+        private string[] pinnedIds = Array.Empty<string>();
         private readonly Action<Game, LaunchProfile> launch;
         private readonly Func<Game, bool> cancelLaunch;
         private readonly Func<Game, LaunchProfile> preferredInstance;
@@ -59,7 +61,7 @@ namespace GameShelf
         internal QuickLaunchWindow(IEnumerable<Game> library, Action<Game, LaunchProfile> launch, Func<Game, bool> cancelLaunch,
             Func<Game, LaunchProfile> preferredInstance, Func<Game, bool> askInstance, Action<Game, bool> setAskInstance,
             Func<Game, string> defaultInstanceId, Action<Game, string> setDefaultInstance, Func<Game, LaunchProfile, string> instanceBadge, Action openAppDex,
-            Action customize, QuickLaunchAppearance appearance, Func<Game, Task<bool>> quit)
+            Action customize, QuickLaunchAppearance appearance, Func<Game, Task<bool>> quit, IEnumerable<string> pinnedIds)
         {
             this.appearance = appearance;
             manualOrder = appearance.UsesManualOrder;
@@ -80,6 +82,22 @@ namespace GameShelf
             Launcher.Query.TextChanged += Search;
             Launcher.OpenAppDexButton.Click += delegate { OpenLibrary(openAppDex); };
             Launcher.CustomizeButton.Click += delegate { OpenLibrary(customize); };
+            Launcher.PinnedFilterButton.IsChecked = appearance.PinnedGamesOnly;
+            Launcher.RecentFilterButton.IsChecked = appearance.RecentlyPlayedOnly;
+            Launcher.PinnedFilterButton.Click += delegate
+            {
+                if (Launcher.PinnedFilterButton.IsChecked == true) Launcher.RecentFilterButton.IsChecked = false;
+                ApplyGameFilter(appearance);
+                if (resultsDirty) RefreshResults(true);
+                Launcher.Query.Focus();
+            };
+            Launcher.RecentFilterButton.Click += delegate
+            {
+                if (Launcher.RecentFilterButton.IsChecked == true) Launcher.PinnedFilterButton.IsChecked = false;
+                ApplyGameFilter(appearance);
+                if (resultsDirty) RefreshResults(true);
+                Launcher.Query.Focus();
+            };
             Launcher.LaunchRequested += LaunchResult;
             Launcher.QuitRequested += QuitResult;
             Launcher.InstanceBack.Click += delegate { CloseInstancePicker(true); };
@@ -106,7 +124,7 @@ namespace GameShelf
             Launcher.AddHandler(Mouse.PreviewMouseDownOutsideCapturedElementEvent,
                 new MouseButtonEventHandler(DismissOutsideClick));
             Launcher.AddHandler(Mouse.LostMouseCaptureEvent, new MouseEventHandler(RefreshClickCapture), true);
-            UpdateLibrary(library, appearance);
+            UpdateLibrary(library, appearance, pinnedIds);
             if (resultsDirty || this.library.Length == 0) RefreshResults(false);
             EntranceSurface.Margin = new Thickness(0, 0, 0, EntranceTravel);
             EntranceSurface.RenderTransform = entrance;
@@ -117,7 +135,7 @@ namespace GameShelf
                 closing = true;
                 if (Mouse.Captured == Launcher) Launcher.ReleaseMouseCapture();
             };
-            Closed += delegate { foreach (var game in this.library) game.PropertyChanged -= GameChanged; };
+            Closed += delegate { foreach (var game in allGames) game.PropertyChanged -= GameChanged; };
         }
 
         internal void Prepare(bool prewarm)
@@ -141,7 +159,7 @@ namespace GameShelf
             preparedWorkArea = area;
             preparedBodySize = size;
             Width = Math.Min(appearance.Width, area.Width);
-            Launcher.ApplyLook(appearance, Math.Max(110, area.Height - 176), Width);
+            Launcher.ApplyLook(appearance, Math.Max(110, area.Height - 208), Width);
             Launcher.InstanceResults.MaxHeight = Math.Max(110, area.Height - 200);
         }
 
@@ -172,16 +190,30 @@ namespace GameShelf
             finally { hiding = false; }
         }
 
-        internal void UpdateLibrary(IEnumerable<Game> games, QuickLaunchAppearance appearance)
+        internal void UpdateLibrary(IEnumerable<Game> games, QuickLaunchAppearance appearance, IEnumerable<string> pins)
         {
-            var matching = appearance.VisibleGames(games);
-            var next = (manualOrder ? appearance.OrderTiles(matching) : matching).ToArray();
-            Launcher.NoResults.Text = appearance.SelectedGamesOnly && next.Length == 0
-                ? "Choose which games to show in Customize." : "No matching apps";
+            var nextGames = games.ToArray();
+            if (!allGames.SequenceEqual(nextGames))
+            {
+                foreach (var game in allGames) game.PropertyChanged -= GameChanged;
+                allGames = nextGames;
+                foreach (var game in allGames) game.PropertyChanged += GameChanged;
+            }
+            pinnedIds = pins.ToArray();
+            ApplyGameFilter(appearance);
+        }
+
+        private void ApplyGameFilter(QuickLaunchAppearance appearance)
+        {
+            bool pinnedOnly = Launcher.PinnedFilterButton.IsChecked == true;
+            bool recentOnly = Launcher.RecentFilterButton.IsChecked == true;
+            var matching = appearance.VisibleGames(allGames, pinnedIds, pinnedOnly, recentOnly);
+            var next = (manualOrder && !recentOnly ? appearance.OrderTiles(matching) : matching).ToArray();
+            Launcher.NoResults.Text = next.Length == 0 && recentOnly ? "Your recently played apps will appear here." :
+                next.Length == 0 && pinnedOnly ? "Pin apps in the main window to show them here." :
+                appearance.SelectedGamesOnly && next.Length == 0 ? "Choose which games to show in Customize." : "No matching apps";
             if (library.SequenceEqual(next)) return;
-            foreach (var game in library) game.PropertyChanged -= GameChanged;
             library = next;
-            foreach (var game in library) game.PropertyChanged += GameChanged;
             QueueResultsRefresh();
         }
 
@@ -259,6 +291,12 @@ namespace GameShelf
 
         private void GameChanged(object sender, PropertyChangedEventArgs e)
         {
+            if (e.PropertyName == nameof(Game.LastPlayedTicks) && Launcher.RecentFilterButton.IsChecked == true)
+            {
+                ApplyGameFilter(appearance);
+                QueueResultsRefresh();
+                return;
+            }
             if (e.PropertyName == nameof(Game.Name) || !manualOrder &&
                 (e.PropertyName == nameof(Game.Playing) || e.PropertyName == nameof(Game.Launches)))
                 QueueResultsRefresh();
@@ -281,10 +319,12 @@ namespace GameShelf
             resultsDirty = false;
             var selected = keepSelection ? Launcher.Results.SelectedItem as Game : null;
             string query = Launcher.Query.Text.Trim();
+            bool recentOnly = Launcher.RecentFilterButton.IsChecked == true;
             Game[] matches;
             if (query.Length == 0)
             {
-                matches = manualOrder ? library : library.OrderByDescending(game => game.Playing)
+                matches = recentOnly ? library.OrderByDescending(game => game.LastPlayedTicks).ToArray() :
+                    manualOrder ? library : library.OrderByDescending(game => game.Playing)
                     .ThenByDescending(game => game.Launches).ThenBy(game => game.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
             }
             else
@@ -294,7 +334,8 @@ namespace GameShelf
                     .OrderByDescending(item => !manualOrder && item.Game.Playing)
                     .ThenByDescending(item => string.Equals(item.Game.Name, query, StringComparison.CurrentCultureIgnoreCase))
                     .ThenByDescending(item => item.Score);
-                matches = (manualOrder ? ranked : ranked.ThenByDescending(item => item.Game.Launches)
+                matches = (recentOnly ? ranked.ThenByDescending(item => item.Game.LastPlayedTicks) :
+                    manualOrder ? ranked : ranked.ThenByDescending(item => item.Game.Launches)
                     .ThenBy(item => item.Game.Name, StringComparer.CurrentCultureIgnoreCase)).Select(item => item.Game).ToArray();
             }
             if (!(Launcher.Results.ItemsSource is Game[] current) || !current.SequenceEqual(matches))
@@ -321,6 +362,7 @@ namespace GameShelf
             {
                 case Key.Escape: Dismiss(); break;
                 case Key.Enter:
+                    if (Launcher.PinnedFilterButton.IsKeyboardFocused || Launcher.RecentFilterButton.IsKeyboardFocused) return;
                     if (Keyboard.FocusedElement is Button && !Launcher.OpenAppDexButton.IsKeyboardFocused &&
                         !Launcher.CustomizeButton.IsKeyboardFocused) return;
                     ActivateSelection();

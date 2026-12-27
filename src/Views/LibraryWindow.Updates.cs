@@ -1,5 +1,10 @@
 using System;
+using System.ComponentModel;
+using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -23,6 +28,8 @@ namespace GameShelf
         private CancellationTokenSource updateCheck;
         private AppUpdate availableUpdate;
         private bool installingUpdate, updatesClosed, showTestUpdate;
+        private bool simulateNextUpdateFailure;
+        private Func<string, bool, Task<HttpStatusCode>> updateFailureSender = SendFeedback;
         internal Action<AppUpdate> UpdateFound;
         internal Action<bool> UpdateNotificationTest;
         internal Action<bool> UpdateNotificationPreferenceChanged;
@@ -157,10 +164,64 @@ namespace GameShelf
             install.SetResourceReference(ForegroundProperty, "AppAccentInk");
             install.SetResourceReference(BorderBrushProperty, "AppAccent");
             var actions = new WrapPanel { Children = { later, install } };
+            var reportSummary = ToolsNote("");
+            var classification = new TextBox { MaxLength = 160, Padding = new Thickness(7, 5, 7, 5),
+                Margin = new Thickness(0, 4, 0, 7) };
+            classification.SetResourceReference(Control.BackgroundProperty, "AppControl");
+            classification.SetResourceReference(Control.ForegroundProperty, "AppText");
+            classification.SetResourceReference(Control.BorderBrushProperty, "AppEdge");
+            AutomationProperties.SetName(classification, "Detection name shown in Windows Security (optional)");
+            var classificationLabel = ToolsNote("Detection name from Windows Security (optional)");
+            var sendReport = SmallButton("Send error report");
+            sendReport.HorizontalAlignment = HorizontalAlignment.Left;
+            var reportStatus = ToolsNote("");
+            AutomationProperties.SetLiveSetting(reportStatus, AutomationLiveSetting.Polite);
+            var reportPanel = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 8, 0, 10),
+                Children = { reportSummary, classificationLabel, classification,
+                    ToolsNote("Send these details to the developer via Formspree."), sendReport, reportStatus } };
+            string report = null;
+            bool testReport = false, reportSending = false, reportSent = false;
+            async Task SendReport()
+            {
+                if (report == null || reportSending || reportSent) return;
+                if (feedbackSending) { reportStatus.Text = "Another report is sending. Try again shortly."; return; }
+                reportSending = feedbackSending = true;
+                sendReport.IsEnabled = classification.IsEnabled = false;
+                reportStatus.SetResourceReference(ForegroundProperty, "AppMuted");
+                reportStatus.Text = "Sending report…";
+                try
+                {
+                    string detail = classification.Text.Trim();
+                    string payload = report + (testReport || detail.Length == 0 ? "" :
+                        "\nDetection name (user-entered): " + detail);
+                    if (!testReport && detail.Length != 0) TryWriteUpdateFailureReport(payload);
+                    var code = await updateFailureSender(payload, true);
+                    reportSent = (int)code >= 200 && (int)code < 300;
+                    if (reportSent)
+                    {
+                        reportStatus.SetResourceReference(ForegroundProperty, "AppAccentText");
+                        reportStatus.Text = testReport ? "Test report accepted by Formspree." : "Report sent. Thank you!";
+                    }
+                    else AppError.Write(reportStatus, "Report could not be sent (HTTP " + (int)code + "). You can retry.");
+                }
+                catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException || error is IOException)
+                {
+                    AppError.Write(reportStatus, "Couldn't reach Formspree. You can retry sending the report.");
+                }
+                finally
+                {
+                    reportSending = feedbackSending = false;
+                    sendReport.IsEnabled = !reportSent;
+                    classification.IsEnabled = !reportSent;
+                }
+            }
+            sendReport.Click += async delegate { await SendReport(); };
             var panel = new DockPanel { Children = { description, actions, status } };
             DockPanel.SetDock(description, Dock.Top);
             DockPanel.SetDock(actions, Dock.Bottom);
             DockPanel.SetDock(status, Dock.Bottom);
+            DockPanel.SetDock(reportPanel, Dock.Bottom);
+            panel.Children.Add(reportPanel);
             if (selectedRelease != null)
             {
                 var warnings = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
@@ -191,6 +252,12 @@ namespace GameShelf
             install.Click += async delegate
             {
                 if (installingUpdate || QuitRequested == null) return;
+                if (reportSending) return;
+                bool simulate = simulateNextUpdateFailure;
+                simulateNextUpdateFailure = false;
+                reportPanel.Visibility = Visibility.Collapsed;
+                report = null;
+                reportSent = false;
                 installingUpdate = true;
                 RefreshUpdateActivity();
                 UpdateAvailableButton.IsEnabled = later.IsEnabled = install.IsEnabled = false;
@@ -198,8 +265,14 @@ namespace GameShelf
                 status.Text = selectedRelease == null ? "Checking for the latest AppDex release…" : "Preparing the selected build…";
                 status.Visibility = Visibility.Visible;
                 bool restarting = false;
+                string phase = "Checking release";
                 try
                 {
+                    if (simulate)
+                    {
+                        phase = "Simulated download";
+                        throw new InvalidOperationException("Simulated update blockage (developer test). No download was started.");
+                    }
                     AppUpdate package = update;
                     if (selectedRelease == null)
                     {
@@ -222,6 +295,7 @@ namespace GameShelf
                     }
 
                     status.Text = "Downloading and checking AppDex " + package.Version.ToString(3) + "…";
+                    phase = "Downloading and preparing";
                     FlushPreferences();
                     using (var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2)))
                         await AppUpdateInstaller.Prepare(package, timeout.Token, UpdateTrayCoordinator, allowDowngrade: downgrade);
@@ -244,6 +318,16 @@ namespace GameShelf
                         status.Inlines.Add(link);
                     }
                     if (!ReferenceEquals(DrawerContent.Content, panel)) AnnounceError(message);
+                    testReport = simulate;
+                    report = FormatUpdateFailureReport(update.Version, phase, error, simulate);
+                    reportSummary.Text = report;
+                    classification.Text = "";
+                    classification.Visibility = classificationLabel.Visibility = simulate ? Visibility.Collapsed : Visibility.Visible;
+                    reportStatus.SetResourceReference(ForegroundProperty, "AppMuted");
+                    reportStatus.Text = TryWriteUpdateFailureReport(report) ? "Report saved locally." : "Local report could not be saved.";
+                    sendReport.IsEnabled = classification.IsEnabled = true;
+                    reportPanel.Visibility = Visibility.Visible;
+                    if (simulate) await SendReport();
                 }
                 finally
                 {
@@ -256,6 +340,29 @@ namespace GameShelf
                 }
             };
             ShowPanel(selectedRelease == null ? "Update available" : "Install " + selectedRelease.Tag, panel, later);
+        }
+
+        private static string FormatUpdateFailureReport(Version target, string phase, Exception error, bool simulated)
+        {
+            string code = simulated ? "SIMULATED_UPDATE_BLOCK" : "0x" + unchecked((uint)error.HResult).ToString("X8");
+            string native = !simulated && error is Win32Exception win32 ? "\nNative error: " + win32.NativeErrorCode : "";
+            return (simulated ? "[DEVELOPER TEST] Simulated update failure" : "Update failure report") +
+                "\nCurrent build: " + AppUpdates.CurrentLabel + "\nTarget build: " + target.ToString(3) +
+                "\nStage: " + phase + "\nError code: " + code + native +
+                "\nUTC: " + DateTime.UtcNow.ToString("O");
+        }
+
+        private bool TryWriteUpdateFailureReport(string report)
+        {
+            try
+            {
+                string directory = Path.GetDirectoryName(catalog.PreferencesFile);
+                Directory.CreateDirectory(directory);
+                File.WriteAllText(Path.Combine(directory, "last-update-failure.txt"), report);
+                return true;
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            { return false; }
         }
     }
 }

@@ -14,9 +14,6 @@ namespace GameShelf
         private const uint NoRepeat = 0x4000;
         private const int FirstQuickId = 1, SecondQuickId = 2, ProbeId = 0, FirstGameId = 3;
         internal const int DefaultModifiers = 1, DefaultKey = 'X';
-        internal static readonly int[] ModifierValues = { 0, 1, 2, 3, 5, 6, 7 };
-        internal static readonly string[] ModifierLabels = { "None", "Alt", "Ctrl", "Ctrl+Alt", "Alt+Shift", "Ctrl+Shift", "Ctrl+Alt+Shift" };
-        internal static readonly char[] Keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".ToCharArray();
         private readonly IDisposable source;
         private readonly IntPtr handle;
         private readonly Action open;
@@ -84,25 +81,25 @@ namespace GameShelf
         internal string SetQuickLaunch(IEnumerable<Game> library, int modifiers, int key)
         {
             if (QuickLaunchRegistered && quickModifiers == modifiers && quickKey == key) return null;
-            if (modifiers != 0 && library.Any(game => Bindings(game.Settings).Any(binding =>
+            if (key != 0 && library.Any(game => Bindings(game.Settings).Any(binding =>
                 binding.Modifiers == modifiers && binding.Key == key))) return "That shortcut is assigned to a game or profile.";
 
             int next = quickId == FirstQuickId ? SecondQuickId : FirstQuickId;
-            if (modifiers != 0 && !Register(next, modifiers, key))
+            if (key != 0 && !Register(next, modifiers, key))
                 return "That shortcut is unavailable in Windows. Try a different one.";
 
             if (QuickLaunchRegistered) UnregisterHotKey(handle, quickId);
             quickId = next;
             quickModifiers = modifiers;
             quickKey = key;
-            QuickLaunchRegistered = modifiers != 0;
+            QuickLaunchRegistered = key != 0;
             return null;
         }
 
         internal string Validate(IEnumerable<Game> library, Game current, int modifiers, int key)
         {
             if (key == 0) return null;
-            if (quickModifiers != 0 && modifiers == quickModifiers && key == quickKey)
+            if (quickKey != 0 && modifiers == quickModifiers && key == quickKey)
                 return QuickLaunchLabel + " opens Quick Launch. Choose another shortcut.";
             if (library.Any(game => game != current && Bindings(game.Settings).Any(binding =>
                 binding.Modifiers == modifiers && binding.Key == key))) return "That shortcut is assigned to another game or profile.";
@@ -133,7 +130,7 @@ namespace GameShelf
             foreach (var game in library)
             foreach (var binding in Bindings(game.Settings))
             {
-                if ((quickModifiers != 0 && binding.Modifiers == quickModifiers && binding.Key == quickKey) ||
+                if ((quickKey != 0 && binding.Modifiers == quickModifiers && binding.Key == quickKey) ||
                     !Register(id, binding.Modifiers, binding.Key))
                     unavailable.Add(binding.Profile == null ? game.Name : game.Name + " (" + binding.Profile.Name + ")");
                 else games.Add(id++, (game, binding.Profile, binding.Modifiers, binding.Key));

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -22,12 +23,14 @@ namespace GameShelf
         private readonly uint steamId;
         private readonly bool website;
         private int pictureRequest;
+        private int artworkSearchRevision, artworkVariantRevision;
         private double previewAspect = 16d / 9;
         private bool refreshingArtwork;
         private Point? lastArtworkPointer;
         private ArtworkPlacement artworkAtDragStart;
         internal Game Result { get; private set; }
         internal bool Removed { get; private set; }
+        internal GameCatalog.Removal RemovedApp { get; private set; }
         internal event Action Completed;
         internal event Action Closed;
         internal event Action ResetActivity;
@@ -147,7 +150,7 @@ namespace GameShelf
         {
             try
             {
-                catalog.Remove(editedApp);
+                RemovedApp = catalog.RemoveForUndo(editedApp);
                 Removed = true;
                 if (Completed != null) Completed();
             }
@@ -381,6 +384,76 @@ namespace GameShelf
                 SteamPicture.IsEnabled = true;
                 if (request == pictureRequest) SaveButton.IsEnabled = true;
             }
+        }
+
+        private void OpenArtworkSearch(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(ArtworkSearchQuery.Text)) ArtworkSearchQuery.Text = GameName.Text;
+        }
+
+        private void ArtworkSearchKey(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            SearchCoverArtwork(sender, e);
+        }
+
+        private async void SearchCoverArtwork(object sender, RoutedEventArgs e)
+        {
+            if (!ArtworkSearchButton.IsEnabled) return;
+            string query = ArtworkSearchQuery.Text.Trim();
+            if (query.Length == 0) { ArtworkSearchStatus.Text = "Enter a game name."; return; }
+            int revision = ++artworkSearchRevision;
+            artworkVariantRevision++;
+            ArtworkSearchTitles.ItemsSource = null;
+            ArtworkSearchTitles.Visibility = Visibility.Collapsed;
+            ArtworkSearchChoices.Children.Clear();
+            ArtworkSearchButton.IsEnabled = false;
+            ArtworkSearchStatus.Text = "Searching Steam…";
+            try
+            {
+                var results = await SteamLibrary.SearchArtwork(query);
+                if (!IsLoaded || revision != artworkSearchRevision) return;
+                ArtworkSearchStatus.Text = results.Length == 0 ? "No matching games. Try another name or choose a local image." : "Select a matching game.";
+                ArtworkSearchTitles.ItemsSource = results;
+                ArtworkSearchTitles.Visibility = results.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+                if (results.Length > 0) ArtworkSearchTitles.SelectedIndex = 0;
+            }
+            catch (Exception error) { if (IsLoaded && revision == artworkSearchRevision) ArtworkSearchStatus.Text = "Artwork search unavailable. " + error.Message; }
+            finally { if (revision == artworkSearchRevision) ArtworkSearchButton.IsEnabled = true; }
+        }
+
+        private async void ChooseArtworkTitle(object sender, SelectionChangedEventArgs e)
+        {
+            int revision = ++artworkVariantRevision;
+            ArtworkSearchChoices.Children.Clear();
+            if (!(ArtworkSearchTitles.SelectedItem is SteamLibrary.ArtworkTitle title)) return;
+            ArtworkSearchStatus.Text = "Loading artwork…";
+            try
+            {
+                var choices = await SteamLibrary.ArtworkChoices(title.AppId);
+                if (!IsLoaded || revision != artworkVariantRevision) return;
+                foreach (var choice in choices)
+                {
+                    var preview = new Image { Source = choice.Artwork, Width = 104, Height = 65, Stretch = Stretch.Uniform };
+                    var button = new Button { Content = new StackPanel { Children = { preview,
+                        new TextBlock { Text = choice.Name, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 3, 0, 0) } } },
+                        Style = (Style)FindResource("ActionButton"), Padding = new Thickness(5), Margin = new Thickness(0, 0, 6, 6),
+                        ToolTip = "Use " + choice.Name.ToLowerInvariant() + " artwork" };
+                    button.Click += delegate
+                    {
+                        pictureRequest++;
+                        newPicture = choice.Artwork;
+                        SetPicture(newPicture);
+                        ResetPicture.IsEnabled = SaveButton.IsEnabled = true;
+                        ErrorText.Visibility = Visibility.Collapsed;
+                        ArtworkSearchStatus.Text = "Artwork selected. Save your changes to keep it.";
+                    };
+                    ArtworkSearchChoices.Children.Add(button);
+                }
+                ArtworkSearchStatus.Text = choices.Length == 0 ? "No available covers for this game." : "Choose a cover to use.";
+            }
+            catch (Exception error) { if (IsLoaded && revision == artworkVariantRevision) ArtworkSearchStatus.Text = "Couldn't load cover artwork. " + error.Message; }
         }
 
         private void UpdateShortcutLabel()

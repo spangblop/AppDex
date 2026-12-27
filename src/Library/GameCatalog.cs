@@ -693,16 +693,53 @@ namespace GameShelf
             if (changed) WriteEntries(entries);
         }
 
-        internal void Remove(Game game)
+        internal sealed class Removal
+        {
+            internal Game App;
+            internal GameSettings Settings;
+            internal int Index;
+            internal bool Finished;
+        }
+
+        internal void Remove(Game game) => RemoveCore(game, false);
+
+        internal Removal RemoveForUndo(Game game) => RemoveCore(game, true);
+
+        private Removal RemoveCore(Game game, bool keepArtwork)
         {
             if (LoadError != null) throw new InvalidOperationException(LoadError);
-            var entries = (game.IsWebsite ? websites : saved).Where(s => s.Id != game.Id).ToList();
+            var source = game.IsWebsite ? websites : saved;
+            var removal = new Removal { App = game, Settings = game.Settings.Copy(), Index = source.FindIndex(s => s.Id == game.Id) };
+            var entries = source.Where(s => s.Id != game.Id).ToList();
             if (!game.IsWebsite && !game.Custom)
                 entries.Add(new GameSettings { Id = game.Id, Name = game.Name, Removed = true,
                     SteamAppId = game.SteamId, EpicUri = game.Settings.EpicUri });
             WriteEntries(entries, game.IsWebsite);
             Games.Remove(game);
-            DiscardUnusedPicture(game.Settings.Picture);
+            if (!keepArtwork) DiscardUnusedPicture(game.Settings.Picture);
+            return removal;
+        }
+
+        internal void RestoreRemoval(Removal removal)
+        {
+            if (LoadError != null) throw new InvalidOperationException(LoadError);
+            if (removal.Finished) throw new InvalidOperationException("This removal has already expired.");
+            var game = removal.App;
+            if (Games.Any(other => other.Id == game.Id || string.Equals(other.Target, game.Target, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("This app or its replacement is already in the library.");
+            var entries = (game.IsWebsite ? websites : saved).Where(s => s.Id != game.Id).ToList();
+            entries.Insert(removal.Index < 0 ? entries.Count : Math.Min(removal.Index, entries.Count), removal.Settings);
+            WriteEntries(entries, game.IsWebsite);
+            game.Apply(removal.Settings, PictureLoader(removal.Settings.Picture));
+            Games.Add(game);
+            removal.Finished = true;
+        }
+
+        internal void DiscardRemoval(Removal removal)
+        {
+            if (removal.Finished) return;
+            removal.Finished = true;
+            DiscardUnusedPicture(removal.Settings.Picture);
         }
 
         private void DiscardUnusedPicture(string picture)

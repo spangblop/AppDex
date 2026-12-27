@@ -11,9 +11,9 @@ namespace GameShelf
         private void ShowShortcutManager()
         {
             var rows = new StackPanel();
-            AddShortcutRow(rows, "Quick Launch", QuickLaunchModifiers == 0 ? "None" :
+            AddShortcutRow(rows, "Quick Launch", QuickLaunchKey == 0 ? "None" :
                 LaunchHotkeys.Describe(QuickLaunchModifiers, QuickLaunchKey),
-                EditQuickShortcut, QuickLaunchModifiers == 0 ? (Action)null : ClearQuickShortcut);
+                EditQuickShortcut, QuickLaunchKey == 0 ? (Action)null : ClearQuickShortcut);
             foreach (var game in Games.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
             {
                 if (game.Settings.ShortcutKey != 0) AddGameShortcutRow(rows, game, null);

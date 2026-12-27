@@ -49,6 +49,8 @@ namespace GameShelf
         private Process window;
         private bool stopping;
         private bool syncSteam, syncEpic;
+        private bool automaticBackupsDisabled, automaticBackupRunning;
+        private DateTime nextAutomaticBackupCheck;
         private bool awaitingSteamIdentityScan;
 #if !APPDEX_MANUAL_DOWNLOAD
         private readonly UpdateTrayNotifications updateNotices;
@@ -146,6 +148,8 @@ namespace GameShelf
 #endif
             syncSteam = preferences.SyncSteam;
             syncEpic = preferences.SyncEpic;
+            automaticBackupsDisabled = preferences.DisableAutomaticBackups || preferences.LoadError != null;
+            nextAutomaticBackupCheck = DateTime.UtcNow;
             awaitingSteamIdentityScan = syncEpic && catalog.NeedsSteamInstallDirectoryRepair;
             syncErrors.Clear();
             hotkeys = new LaunchHotkeys(() => ShowWindow("quick"), game => OpenGame(game, null),
@@ -227,6 +231,7 @@ namespace GameShelf
 
         private void Tick()
         {
+            CheckAutomaticBackup();
             if (window == null)
             {
 #if !APPDEX_MANUAL_DOWNLOAD
@@ -249,6 +254,22 @@ namespace GameShelf
                 PollingDiagnostics.Record(PollSource.TrayWindowStatus, activityHandoff);
                 if (window.HasExited) WindowExited();
             }
+        }
+
+        private async void CheckAutomaticBackup()
+        {
+            if (catalog == null || stopping || automaticBackupsDisabled || automaticBackupRunning ||
+                catalog.LoadError != null || DateTime.UtcNow < nextAutomaticBackupCheck) return;
+            nextAutomaticBackupCheck = DateTime.UtcNow.AddMinutes(30);
+            automaticBackupRunning = true;
+            try
+            {
+                if (!LibraryBackup.AutomaticBackupDue(profileDirectory, DateTime.UtcNow)) return;
+                activity?.Save(activityFile);
+                await Task.Run(() => LibraryBackup.CreateAutomaticBackup(profileDirectory, DateTime.UtcNow));
+            }
+            catch (Exception error) { if (!stopping) Notify("Automatic backup couldn't complete. " + error.Message); }
+            finally { automaticBackupRunning = false; }
         }
 
 #if !APPDEX_MANUAL_DOWNLOAD

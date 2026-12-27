@@ -983,7 +983,7 @@
             </Border>
           </StackPanel>
           <Grid Grid.Row="3" Grid.ColumnSpan="2" ClipToBounds="True">
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <Border x:Name="WorkshopHeader" Visibility="Collapsed" HorizontalAlignment="Left" Background="{DynamicResource AppControl}" BorderBrush="{DynamicResource AppEdge}"
                 BorderThickness="0,0,0,1" Margin="6,0,7,0" Padding="7,8">
               <Grid>
@@ -1029,6 +1029,15 @@
                 </StackPanel>
               </Border>
             </ScrollViewer>
+            <StackPanel x:Name="LibraryPagination" Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center"
+                VerticalAlignment="Center" Margin="0,7,0,7" Visibility="Collapsed">
+              <Button x:Name="LibraryPagePrevious" Content="‹  Previous" Click="PreviousLibraryPage" Style="{StaticResource ActionButton}"
+                  Padding="10,5" AutomationProperties.Name="Previous library page"/>
+              <TextBlock x:Name="LibraryPageLabel" Text="Page 1 of 1" Foreground="{DynamicResource AppMuted}"
+                  Margin="12,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+              <Button x:Name="LibraryPageNext" Content="Next  ›" Click="NextLibraryPage" Style="{StaticResource ActionButton}"
+                  Padding="10,5" AutomationProperties.Name="Next library page"/>
+            </StackPanel>
           </Grid>
         </Grid>
         <Border x:Name="LayoutInspector" Grid.Column="2" Visibility="Collapsed" Margin="0,9,10,9" Padding="13"
@@ -1047,6 +1056,9 @@
           <Button x:Name="WhatsNewButton" DockPanel.Dock="Left" Content="What's New" Margin="0,0,12,0" Padding="0" BorderThickness="0"
               Style="{StaticResource ActionButton}" Background="Transparent" Foreground="{DynamicResource AppAccentText}"
               FontSize="12" Click="OpenWhatsNewFromFooter" Visibility="Collapsed"/>
+          <Button x:Name="UndoRemovalButton" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="6,1"
+              Style="{StaticResource ActionButton}" Background="{DynamicResource AppAccent}" Foreground="{DynamicResource AppAccentInk}"
+              FontSize="12" Click="UndoLastRemoval" Visibility="Collapsed"/>
           <TextBlock x:Name="Status" Foreground="{DynamicResource AppMuted}" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" FontSize="12"/>
         </DockPanel>
       </Border>

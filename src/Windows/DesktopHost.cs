@@ -48,7 +48,11 @@ namespace GameShelf
                     if (!atSignIn) signal.Set();
                     return;
                 }
-                try { ApplyPendingDataReset(); }
+                try
+                {
+                    if (ApplyPendingRemoval()) return;
+                    ApplyPendingDataReset();
+                }
                 catch (Exception error)
                 {
                     AppError.ShowDialog("Couldn't reset app data. " + error.Message, AppBuild.Name);
@@ -64,7 +68,7 @@ namespace GameShelf
                 if (preferences.ReducedTrayMemory && !AppBuild.IsPreview)
                     ReducedMemoryTray.Run(signal, atSignIn, preferences, AppBuild.DataDirectory);
                 else RunStandalone(signal, atSignIn, preferences);
-                try { restartAfterReset = ApplyPendingDataReset(); }
+                try { restartAfterReset = !ApplyPendingRemoval() && ApplyPendingDataReset(); }
                 catch (Exception error) { AppError.ShowDialog("Couldn't reset app data. " + error.Message, AppBuild.Name); }
                 instance.ReleaseMutex();
             }
@@ -86,6 +90,31 @@ namespace GameShelf
             catch (Exception error)
             {
                 AppError.ShowDialog("App data was reset, but couldn't reset the startup shortcut. " + error.Message, AppBuild.Name);
+            }
+            return true;
+        }
+
+        private static bool ApplyPendingRemoval()
+        {
+            if (!AppDataReset.ApplyPendingRemoval(AppBuild.DataDirectory)) return false;
+            string executable = typeof(DesktopHost).Assembly.Location;
+            try
+            {
+                var startup = new StartupRegistration(Environment.GetFolderPath(Environment.SpecialFolder.Startup), executable);
+                startup.SetRegistered(false);
+            }
+            catch (Exception error)
+            {
+                AppError.ShowDialog("AppDex is closing, but its startup shortcut could not be removed. " + error.Message, AppBuild.Name);
+            }
+            try
+            {
+                using (Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + executable + "\"") { UseShellExecute = true })) { }
+            }
+            catch (Exception error)
+            {
+                AppError.ShowDialog("Delete the executable after AppDex closes: " + executable +
+                    "\n" + error.Message, AppBuild.Name);
             }
             return true;
         }
@@ -165,6 +194,7 @@ namespace GameShelf
                 window.ResetActivityRequested += ResetGameActivity;
                 window.WebsiteOpened += RecordWebsiteOpen;
                 window.SaveActivityRequested += () => book?.Save(file);
+                window.StartAutomaticBackups();
                 window.RefreshActivityRequested += () => Record(false);
                 window.ValidateGameShortcut = (game, modifiers, key) => hotkeys.Validate(window.Games, game, modifiers, key);
                 window.ValidateGameShortcuts = (game, draft) => hotkeys.ValidateDraft(window.Games, game, draft);
@@ -177,7 +207,7 @@ namespace GameShelf
                     if (warning != null) window.Announce(warning);
                 };
                 window.GameShortcutsChanged += refreshShortcuts;
-                window.LibraryChanged += () => quickLaunch?.UpdateLibrary(window.Games, window.QuickLaunchLook);
+                window.LibraryChanged += () => quickLaunch?.UpdateLibrary(window.Games, window.QuickLaunchLook, window.PinnedGameIds);
                 window.QuickLaunchLookChanged += delegate
                 {
                     quickLaunch?.Close();
@@ -237,7 +267,7 @@ namespace GameShelf
                 if (deferProcessScan) RestoreLastActivity();
                 else Record(false);
                 refreshShortcuts();
-                if (window.QuickLaunchModifiers != 0 && !hotkeys.QuickLaunchRegistered)
+                if (window.QuickLaunchKey != 0 && !hotkeys.QuickLaunchRegistered)
                     window.AnnounceError(hotkeys.QuickLaunchLabel + " is unavailable. Use Quick launch from the AppDex tray menu.");
                 timer.Start();
                 app.MainWindow = window;
@@ -306,7 +336,7 @@ namespace GameShelf
                 window.ShouldAskQuickLaunchInstance, window.SetAskQuickLaunchInstance,
                 window.DefaultInstanceId, window.SetDefaultInstance, window.InstanceBadgeLabel, ShowLibrary,
                 ShowQuickLaunchCustomization, window.QuickLaunchLook,
-                game => Task.Run(() => GameProcesses.RequestClose(game, session)));
+                game => Task.Run(() => GameProcesses.RequestClose(game, session)), window.PinnedGameIds);
             quickLaunch.Closed += delegate
             {
                 quickLaunch = null;

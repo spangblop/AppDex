@@ -56,11 +56,12 @@ namespace GameShelf
         internal int QuickLaunchModifiers => preferences.QuickLaunchModifiers ?? LaunchHotkeys.DefaultModifiers;
         internal int QuickLaunchKey => preferences.QuickLaunchKey ?? LaunchHotkeys.DefaultKey;
         internal QuickLaunchAppearance QuickLaunchLook => preferences.QuickLaunchLook;
+        internal IEnumerable<string> PinnedGameIds => preferences.Pins;
 
         internal void OpenQuickLaunchCustomization()
         {
             if (DrawerContent.Content is SettingsPane settings) settings.CommitAppearance();
-            var editor = new QuickLaunchSettingsPane(QuickLaunchLook, Games);
+            var editor = new QuickLaunchSettingsPane(QuickLaunchLook, Games, PinnedGameIds);
             editor.Saved += look =>
             {
                 preferences.QuickLaunchLook = look;
@@ -135,6 +136,7 @@ namespace GameShelf
             });
             AppAppearance.Apply(preferences, showWallpaper: false);
             InitializeComponent();
+            ConfigureBackgroundArtwork();
             ModdedLaunchProgress.ItemsSource = moddedLaunches;
             ApplyLayoutChrome();
             HoverBackdrop.TrackChrome(HeaderBar, PinnedRail, FooterBar);
@@ -161,6 +163,7 @@ namespace GameShelf
             SearchBox.TextChanged += delegate
             {
                 if (switchingScope) return;
+                ResetLibraryPage();
                 if (!libraryVisible || libraryNeedsRender || tileDrag != null) RenderLibrary();
                 else RenderArrangement(libraryById, reuseTiles: true);
             };
@@ -168,11 +171,13 @@ namespace GameShelf
             {
                 preferences.Sort = SortPicker.SelectedIndex;
                 if (activeGroupId != null && preferences.Sort != 2) RestoreLibraryScope();
+                ResetLibraryPage();
                 CommitPreferences();
             };
             SourcePicker.SelectionChanged += delegate
             {
                 if (switchingScope) return;
+                ResetLibraryPage();
                 if (activeGroupId != null) RenderLibrary();
                 else
                 {
@@ -190,6 +195,7 @@ namespace GameShelf
             PreviewMouseLeftButtonUp += ReleaseTilePointer;
             LostMouseCapture += TileCaptureLost;
             InitializeShortcutDragHint();
+            InitializeHealthMonitoring();
             Deactivated += delegate
             {
                 EndTileDrag(false);
@@ -213,6 +219,7 @@ namespace GameShelf
             Closed += delegate
             {
                 libraryClosed = true;
+                DiscardUndo();
                 pendingLibraryPreload?.Abort();
                 ClearArtworkCache();
                 CloseTilePlayMenu();
@@ -257,6 +264,9 @@ namespace GameShelf
                 settings.Closed += back == null ? (Action)ClosePanel : () => { settings.CommitAppearance(); back(); };
                 settings.HighlightChanged += HighlightAppearance;
                 settings.LibrarySyncChanged += UpdateLibrarySync;
+                settings.LibraryPaginationChanged += delegate { savedLibraryPage = 0; ResetLibraryPage(); RenderLibrary(); };
+                settings.ResetAppDataRequested += () => ConfirmResetAppData(() => ShowSettings());
+                settings.RemoveAppDexRequested += () => ConfirmRemoveAppDex(() => ShowSettings());
                 settings.ResponsiveScalingChanged += () => ApplyResponsiveSizing(ClientArea.RenderSize);
                 settings.EasterEggChanged += RenderLibrary;
                 settings.RegisterQuickShortcut = RegisterQuickShortcut;
@@ -274,8 +284,10 @@ namespace GameShelf
 #endif
                 settings.HoverArtworkChanged += delegate
                 {
+                    ConfigureBackgroundArtwork();
                     if (preferences.DisableHoverArtwork && customCornerArtwork == null) ClearArtworkHover();
                 };
+                settings.SetArtworkPreview(customCornerArtwork ?? Games.Select(game => game.Artwork).FirstOrDefault(artwork => artwork != null));
                 settings.SetCornerArtworkOverride(File.Exists(catalog.CornerArtworkFile));
                 settings.CornerArtworkRequested += () => ChooseCustomCornerArtwork(settings);
                 settings.ClearCornerArtworkRequested += () => RemoveCustomCornerArtwork(settings);
@@ -309,7 +321,7 @@ namespace GameShelf
         private void ChooseCustomCornerArtwork(SettingsPane settings)
         {
             var picker = new OpenFileDialog {
-                Title = "Choose custom corner artwork",
+                Title = "Choose custom background artwork",
                 Filter = "Pictures (*.png;*.jpg;*.jpeg;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif",
                 CheckFileExists = true
             };
@@ -318,6 +330,7 @@ namespace GameShelf
             {
                 SetCustomCornerArtwork(catalog.SaveCornerArtwork(picker.FileName));
                 settings.SetCornerArtworkOverride(true);
+                settings.SetArtworkPreview(customCornerArtwork);
             }
             catch (Exception error) { AnnounceError("Couldn't set the custom corner artwork. " + error.Message); }
         }
@@ -329,6 +342,7 @@ namespace GameShelf
                 File.Delete(catalog.CornerArtworkFile);
                 SetCustomCornerArtwork(null);
                 settings.SetCornerArtworkOverride(false);
+                settings.SetArtworkPreview(Games.Select(game => game.Artwork).FirstOrDefault(artwork => artwork != null));
             }
             catch (Exception error) { AnnounceError("Couldn't remove the custom corner artwork. " + error.Message); }
         }
@@ -341,6 +355,9 @@ namespace GameShelf
             if (artwork != null) HoverBackdrop.ShowArtwork(artwork, 0, 1);
             else RefreshIdleArtwork();
         }
+
+        private void ConfigureBackgroundArtwork() => HoverBackdrop.Configure(preferences.ArtworkBackgroundLayout,
+            preferences.ArtworkBackgroundPosition, preferences.ArtworkBackgroundAnimation);
 
         private void ResizeHeader(object sender, SizeChangedEventArgs e)
         {
@@ -506,7 +523,7 @@ namespace GameShelf
                 ClosePanel();
                 if (editor.Removed)
                 {
-                    AfterRemoval(game);
+                    AfterRemoval(editor.RemovedApp);
                     if (focusShortcut) ShowShortcutManager();
                     return;
                 }
@@ -549,6 +566,7 @@ namespace GameShelf
                 return;
             }
             if (panelOpen && DrawerContent.Content is AppEditorPane editor && editor.HandleShortcutKey(e)) return;
+            if (panelOpen && DrawerContent.Content is SettingsPane settings && settings.HandleShortcutKey(e)) return;
             if (e.Key == Key.Escape && PanelLayer.Visibility == Visibility.Visible) ClosePanel();
             else if (e.Key == Key.Escape && IsMenuOpen) CloseMenu();
             else if (e.Key == Key.Escape && tilePlayMenuAnchor != null) CloseTilePlayMenu(restoreFocus: true);
@@ -575,8 +593,9 @@ namespace GameShelf
 
         internal bool CaptureRegisteredShortcut(int modifiers, int key)
         {
-            return IsActive && panelOpen && DrawerContent.Content is AppEditorPane editor &&
-                editor.CaptureRegisteredShortcut(modifiers, key);
+            if (!IsActive || !panelOpen) return false;
+            if (DrawerContent.Content is AppEditorPane editor) return editor.CaptureRegisteredShortcut(modifiers, key);
+            return DrawerContent.Content is SettingsPane settings && settings.CaptureRegisteredShortcut(modifiers, key);
         }
 
         internal void ShowActivity(ActivityBook book)

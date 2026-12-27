@@ -53,6 +53,8 @@
                   <ComboBox x:Name="GameModePicker" MinHeight="32" AutomationProperties.Name="Games shown" SelectionChanged="UpdateGames">
                     <ComboBoxItem Content="Entire library"/>
                     <ComboBoxItem Content="Only selected games"/>
+                    <ComboBoxItem Content="Pinned only"/>
+                    <ComboBoxItem Content="Recently played"/>
                   </ComboBox>
                 </StackPanel>
               </Grid>

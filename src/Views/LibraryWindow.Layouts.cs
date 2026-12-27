@@ -356,7 +356,7 @@ namespace GameShelf
             var edit = SmallButton("Edit");
             edit.Click += delegate { Edit(game); };
             var pin = SmallButton(preferences.Pins.Contains(game.Id) ? "Unpin" : "Pin");
-            pin.Click += delegate { if (!preferences.Pins.Remove(game.Id)) preferences.Pins.Add(game.Id); CommitPreferences(); };
+            pin.Click += delegate { ToggleAppPin(game); };
             pin.Margin = new Thickness(0, 0, 5, 5); edit.Margin = new Thickness(0, 0, 5, 5);
             actions.Children.Add(pin); actions.Children.Add(edit);
             if (!game.IsWebsite)
@@ -413,7 +413,7 @@ namespace GameShelf
             content.Add(new Grid { Children = { picture, gradient, caption } });
             var actions = new WrapPanel { Margin = new Thickness(0, 6, 0, 6) };
             var pin = SmallButton(preferences.Pins.Contains(game.Id) ? "Unpin" : "Pin");
-            pin.Click += delegate { if (!preferences.Pins.Remove(game.Id)) preferences.Pins.Add(game.Id); CommitPreferences(); };
+            pin.Click += delegate { ToggleAppPin(game); };
             var edit = SmallButton("Edit"); edit.Click += delegate { Edit(game); };
             var instances = SmallButton("Instances ▾");
             instances.Visibility = game.IsWebsite ? Visibility.Collapsed : Visibility.Visible;

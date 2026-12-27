@@ -113,6 +113,7 @@ namespace GameShelf
             preferences.Pins.Insert(slot, id);
             if (previous < 0) RenderPins(Games.ToDictionary(game => game.Id));
             QueuePreferences();
+            LibraryChanged?.Invoke();
             Announce(previous < 0 ? "Pinned " + app.Name + "." : "Moved " + app.Name + " in Pinned.");
             PlayUiSound(UiCue.Drop);
         }

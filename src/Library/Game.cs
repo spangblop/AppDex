@@ -56,6 +56,7 @@ namespace GameShelf
         public string PlaytimeText => FormatPlaytime(PlayTicks);
         public string LastPlayedText { get; private set; } = "—";
         public string LastPlayedTime { get; private set; } = "";
+        internal long LastPlayedTicks => lastPlayedTicks;
         public bool Playing { get; private set; }
         public bool Launching { get; private set; }
         private bool managedRuntimeLoading;
@@ -465,6 +466,7 @@ namespace GameShelf
             if (lastPlayedTicks != lastPlayed)
             {
                 lastPlayedTicks = lastPlayed;
+                Changed(nameof(LastPlayedTicks));
                 var local = new DateTime(lastPlayed, DateTimeKind.Utc).ToLocalTime();
                 string date = lastPlayed > 0 ? local.ToString("MMM d, yyyy") : "—";
                 if (LastPlayedText != date) { LastPlayedText = date; Changed(nameof(LastPlayedText)); }

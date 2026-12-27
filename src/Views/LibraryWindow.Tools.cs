@@ -7,6 +7,8 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
+using System.Diagnostics;
 using Microsoft.Win32;
 
 namespace GameShelf
@@ -17,7 +19,10 @@ namespace GameShelf
         private readonly Random dice = new Random();
         private string lastDicePick;
         private bool backupBusy;
+        private readonly DispatcherTimer automaticBackupTimer = new DispatcherTimer(DispatcherPriority.ContextIdle) { Interval = TimeSpan.FromSeconds(20) };
+        private string automaticBackupError;
         private bool healthCheckBusy;
+        private readonly DispatcherTimer automaticHealthTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(2) };
         private bool massEditMode;
         private const string BulkRemoveHint = "Click × to remove an app immediately. Press Esc to finish.";
         private const string MassEditRemoveTag = "MassEditRemove";
@@ -30,6 +35,46 @@ namespace GameShelf
         internal bool HasBackupOperation => backupBusy;
         private string ProfileFolder => Path.GetDirectoryName(catalog.PreferencesFile);
 
+        internal void StartAutomaticBackups()
+        {
+            automaticBackupTimer.Tick += AutomaticBackupTick;
+            automaticBackupTimer.Start();
+            Closed += delegate { automaticBackupTimer.Stop(); };
+        }
+
+        private void AutomaticBackupTick(object sender, EventArgs e)
+        {
+            automaticBackupTimer.Interval = TimeSpan.FromMinutes(30);
+            RunAutomaticBackup();
+        }
+
+        private async void RunAutomaticBackup()
+        {
+            if (backupBusy || libraryClosed || preferences.DisableAutomaticBackups || catalog.LoadError != null || preferences.LoadError != null) return;
+            backupBusy = true;
+            try
+            {
+                if (!LibraryBackup.AutomaticBackupDue(ProfileFolder, DateTime.UtcNow)) return;
+                FlushPreferences();
+                SaveActivityRequested?.Invoke();
+                await Task.Run(() => LibraryBackup.CreateAutomaticBackup(ProfileFolder, DateTime.UtcNow));
+                automaticBackupError = null;
+            }
+            catch (Exception error) { automaticBackupError = error.Message; }
+            finally { backupBusy = false; }
+        }
+
+        private string AutomaticBackupStatus()
+        {
+            if (automaticBackupError != null) return "Automatic backup couldn't complete. " + automaticBackupError;
+            try
+            {
+                var last = LibraryBackup.LastAutomaticBackup(ProfileFolder);
+                return last.HasValue ? "Last automatic backup " + last.Value.ToLocalTime().ToString("g") : "No automatic backup yet.";
+            }
+            catch (Exception error) { return "Couldn't read automatic backups. " + error.Message; }
+        }
+
         private void OpenToolsMenu(object sender, RoutedEventArgs e)
         {
             var choices = new List<MenuChoice> {
@@ -41,6 +86,8 @@ namespace GameShelf
             };
             if (!LayoutHeaderNav.IsVisible && !WorkshopNavigation.IsVisible)
                 choices.Insert(2, new MenuChoice("Activity", () => OpenActivity(null, null)));
+            if (missingExecutables.Count != 0 && !healthCheckBusy)
+                choices.Add(new MenuChoice("Review missing apps (" + missingExecutables.Count + ")", ShowMissingApps));
             if (missingExecutables.Count != 0 && !healthCheckBusy)
                 choices.Add(new MenuChoice("Clear health highlights", () =>
                 {
@@ -107,35 +154,64 @@ namespace GameShelf
         private void RemoveDuringMassEdit(Game game)
         {
             if (!massEditMode || !Games.Contains(game)) return;
-            try { catalog.Remove(game); AfterRemoval(game); }
+            try { AfterRemoval(catalog.RemoveForUndo(game)); }
             catch (Exception error) { AnnounceError("Couldn't remove the app. " + error.Message); }
         }
 
-        private async void CheckLibraryHealth()
+        private void InitializeHealthMonitoring()
         {
-            if (healthCheckBusy) return;
+            automaticHealthTimer.Tick += delegate { ScanLibraryHealth(false); };
+            IsVisibleChanged += delegate
+            {
+                if (IsVisible)
+                {
+                    automaticHealthTimer.Start();
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => ScanLibraryHealth(false)));
+                }
+                else automaticHealthTimer.Stop();
+            };
+            LibraryChanged += delegate
+            {
+                if (IsVisible && !healthCheckBusy)
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => ScanLibraryHealth(false)));
+            };
+            Closed += delegate { automaticHealthTimer.Stop(); };
+        }
+
+        private void CheckLibraryHealth() => ScanLibraryHealth(true);
+
+        private async void ScanLibraryHealth(bool announce)
+        {
+            if (healthCheckBusy || libraryClosed || (!announce && !IsVisible)) return;
             healthCheckBusy = true;
-            var library = Games.Select(game => new { Game = game, Settings = game.Settings }).ToArray();
-            Announce("Checking executable paths…");
+            var library = Games.Select(game => new { Game = game, Settings = game.Settings, Installed = game.IsInstalled }).ToArray();
+            if (announce) Announce("Checking installed apps…");
             try
             {
-                var missing = await Task.Run(() => library.Select(item => new {
-                    item.Game, item.Settings, Paths = item.Game.IsWebsite ? Array.Empty<string>() : MissingExecutablePaths(item.Settings)
-                }).Where(item => item.Paths.Length != 0).ToArray());
+                var missing = await Task.Run(() =>
+                {
+                    var steam = library.Any(item => item.Game.SteamId != 0) ? SteamLocation.ScanInstalled().Scan : null;
+                    var installed = steam == null ? null : new HashSet<uint>(steam.Titles.Select(title => title.AppId));
+                    return library.Select(item => new {
+                        item.Game, item.Settings, Paths = MissingAppReasons(item.Game.IsWebsite, item.Game.SteamId,
+                            item.Settings, item.Installed, installed, steam != null && steam.Unreadable == 0)
+                    }).Where(item => item.Paths.Length != 0).ToArray();
+                });
                 if (libraryClosed) return;
                 var current = new HashSet<Game>(Games);
                 missingExecutables = missing.Where(item => current.Contains(item.Game) && ReferenceEquals(item.Game.Settings, item.Settings))
                     .ToDictionary(item => item.Game.Id, item => item.Paths);
                 shortcutConflicts = FindShortcutConflicts();
                 RefreshHealthMarks();
+                if (!announce) return;
                 int count = missingExecutables.Count;
-                string result = count == 0 ? "Library health check found no missing executable paths." :
-                    count == 1 ? "One app has a missing executable path. Its tile is highlighted." :
-                    count + " apps have missing executable paths. Their tiles are highlighted.";
+                string result = count == 0 ? "Library health check found no missing apps." :
+                    count == 1 ? "One app may be missing or uninstalled. Its tile is highlighted." :
+                    count + " apps may be missing or uninstalled. Their tiles are highlighted.";
                 if (shortcutConflicts.Length != 0) result += " Review shortcut conflicts in Tools.";
                 Announce(result);
             }
-            catch (Exception error) { if (!libraryClosed) AnnounceError("Couldn't check the library. " + error.Message); }
+            catch (Exception error) { if (!libraryClosed && announce) AnnounceError("Couldn't check the library. " + error.Message); }
             finally { healthCheckBusy = false; }
         }
 
@@ -144,11 +220,42 @@ namespace GameShelf
                 .Where(path => !string.IsNullOrWhiteSpace(path) && !File.Exists(path))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
+        private static string[] MissingAppReasons(bool website, uint steamId, GameSettings settings, bool? installed,
+            HashSet<uint> installedSteam, bool steamScanComplete)
+        {
+            if (website) return Array.Empty<string>();
+            var reasons = MissingExecutablePaths(settings).ToList();
+            if (steamId != 0)
+            {
+                if (steamScanComplete && !installedSteam.Contains(steamId))
+                    reasons.Add("Steam does not list this game as installed.");
+                else if (!steamScanComplete && installedSteam == null && !string.IsNullOrWhiteSpace(settings.SteamInstallDirectory) &&
+                    !Directory.Exists(settings.SteamInstallDirectory)) reasons.Add(settings.SteamInstallDirectory);
+            }
+            else if (settings.EpicUri != null && installed == false)
+                reasons.Add("Epic Games does not list this game as installed.");
+            return reasons.ToArray();
+        }
+
+        private void ShowMissingApps()
+        {
+            var rows = new StackPanel();
+            foreach (var game in Games.Where(game => missingExecutables.ContainsKey(game.Id)))
+            {
+                var title = new TextBlock { Text = game.Name, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+                rows.Children.Add(title);
+                rows.Children.Add(ToolsNote(string.Join("\n", missingExecutables[game.Id])));
+                rows.Children.Add(ToolButton("Edit app", () => Edit(game)));
+            }
+            if (rows.Children.Count == 0) rows.Children.Add(ToolsNote("No missing apps found."));
+            ShowPanel("Missing apps", new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        }
+
         private string[] FindShortcutConflicts()
         {
             var bindings = Games.SelectMany(game => LaunchHotkeys.Bindings(game.Settings).Select(binding =>
                 (binding.Modifiers, binding.Key, Name: binding.Profile == null ? game.Name : game.Name + " (" + binding.Profile.Name + ")")));
-            if (QuickLaunchKey != 0 && QuickLaunchModifiers != 0)
+            if (QuickLaunchKey != 0)
                 bindings = bindings.Concat(new[] { (QuickLaunchModifiers, QuickLaunchKey, "Quick Launch") });
             return bindings.GroupBy(binding => (binding.Modifiers, binding.Key)).Where(group => group.Count() > 1)
                 .Select(group => LaunchHotkeys.Describe(group.Key.Modifiers, group.Key.Key) + "\n" +
@@ -180,17 +287,31 @@ namespace GameShelf
             SetHasMissingExecutable(tile, missing);
             if (game != null)
             {
-                if (missing) tile.ToolTip = AppError.Message("Missing executable paths\n" + string.Join("\n", paths));
+                if (missing) tile.ToolTip = AppError.Message("Missing or uninstalled app\n" + string.Join("\n", paths));
                 else tile.SetBinding(ToolTipProperty, new System.Windows.Data.Binding(nameof(Game.AccessibleName)));
             }
             else if (group != null) tile.ToolTip = missing ? (object)AppError.Message("An app in this group has a missing executable path.") : "Open " + group.Name;
-            if (missing) AutomationProperties.SetHelpText(tile, "Missing executable path");
+            if (missing) AutomationProperties.SetHelpText(tile, "Missing or uninstalled app");
             else tile.ClearValue(AutomationProperties.HelpTextProperty);
         }
 
         private void OpenBackupPanel()
         {
             var status = ToolsNote("");
+            var automatic = new CheckBox { Content = "Automatic daily backups", IsChecked = !preferences.DisableAutomaticBackups,
+                Style = (Style)FindResource("SettingSwitch") };
+            automatic.Checked += delegate { preferences.DisableAutomaticBackups = false; QueuePreferences(); RunAutomaticBackup(); };
+            automatic.Unchecked += delegate { preferences.DisableAutomaticBackups = true; QueuePreferences(); };
+            var openAutomatic = ToolButton("Open automatic backups", () =>
+            {
+                try
+                {
+                    string folder = LibraryBackup.AutomaticFolder(ProfileFolder);
+                    Directory.CreateDirectory(folder);
+                    using (Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true })) { }
+                }
+                catch (Exception error) { AppError.Write(status, "Couldn't open the backup folder. " + error.Message); }
+            });
             var export = ToolButton("Export backup");
             var restore = ToolButton("Restore backup");
             string loadError = catalog.LoadError ?? preferences.LoadError;
@@ -222,10 +343,12 @@ namespace GameShelf
             {
                 if (backupBusy) return;
                 var picker = new OpenFileDialog { Filter = BackupFilter };
+                if (Directory.Exists(LibraryBackup.AutomaticFolder(ProfileFolder))) picker.InitialDirectory = LibraryBackup.AutomaticFolder(ProfileFolder);
                 if (picker.ShowDialog(this) == true) ConfirmBackupRestore(picker.FileName);
             };
             ShowPanel("Backup and restore", new StackPanel { Children = {
                 ToolsNote("Export your apps, artwork, settings, hotkeys, and playtime to an AppDex backup."),
+                automatic, ToolsNote("Keeps the seven most recent daily backups."), ToolsNote(AutomaticBackupStatus()), openAutomatic,
                 new WrapPanel { Children = { export, restore } }, status
             } });
         }

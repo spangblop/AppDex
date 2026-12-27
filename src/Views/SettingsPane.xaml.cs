@@ -1,6 +1,8 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 
 namespace GameShelf
 {
@@ -10,9 +12,15 @@ namespace GameShelf
         private readonly Action save;
         private readonly AppearanceEditor editor;
         private bool refreshing;
+        private bool recordingQuickShortcut;
+        private int quickModifiers, quickKey;
+        private ImageSource artworkPreviewImage;
         internal event Action Closed;
         internal event Action<AppearanceTarget> HighlightChanged;
         internal event Action LibrarySyncChanged;
+        internal event Action LibraryPaginationChanged;
+        internal event Action ResetAppDataRequested;
+        internal event Action RemoveAppDexRequested;
         internal event Action ResponsiveScalingChanged;
         internal event Action UiSoundsChanged;
         internal event Action UpdateNotificationsChanged;
@@ -31,11 +39,9 @@ namespace GameShelf
             InitializeComponent();
             ConfirmLaunchToggle.IsChecked = preferences.ConfirmLaunch;
             AfterLaunchPicker.SelectedIndex = preferences.QuitAfterLaunch ? 2 : preferences.MinimizeAfterLaunch ? 1 : 0;
-            QuickModifiers.ItemsSource = LaunchHotkeys.ModifierLabels;
-            QuickKey.ItemsSource = LaunchHotkeys.Keys;
-            QuickKey.SelectedIndex = Math.Max(0, Array.IndexOf(LaunchHotkeys.Keys, (char)(preferences.QuickLaunchKey ?? LaunchHotkeys.DefaultKey)));
-            QuickModifiers.SelectedIndex = Math.Max(0, Array.IndexOf(LaunchHotkeys.ModifierValues,
-                preferences.QuickLaunchModifiers ?? LaunchHotkeys.DefaultModifiers));
+            quickModifiers = preferences.QuickLaunchModifiers ?? LaunchHotkeys.DefaultModifiers;
+            quickKey = preferences.QuickLaunchKey ?? LaunchHotkeys.DefaultKey;
+            UpdateQuickShortcutLabel();
             OnClosePicker.SelectedIndex = preferences.QuitOnWindowClose ? 1 : 0;
             ResponsiveScalingToggle.IsChecked = !preferences.DisableResponsiveScaling;
             ConfirmQuitToggle.IsChecked = !preferences.SkipQuitConfirmation;
@@ -49,6 +55,12 @@ namespace GameShelf
             if (AppBuild.IsPreview) UpdateNotificationsToggle.Visibility = Visibility.Collapsed;
 #endif
             HoverArtworkToggle.IsChecked = !preferences.DisableHoverArtwork;
+            ArtworkLayoutPicker.SelectedIndex = (int)preferences.ArtworkBackgroundLayout;
+            ArtworkAnimationPicker.SelectedIndex = (int)preferences.ArtworkBackgroundAnimation;
+            UpdateArtworkPositions(preferences.ArtworkBackgroundPosition);
+            LibraryPaginationToggle.IsChecked = !preferences.DisableLibraryPagination;
+            LibraryPageSizeInput.Text = preferences.LibraryPageSize.ToString();
+            LibraryPageSizePanel.IsEnabled = !preferences.DisableLibraryPagination;
             SteamSyncToggle.IsChecked = preferences.SyncSteam;
             SteamPlaytimeToggle.IsChecked = preferences.SyncSteamPlaytime;
             UpdateSteamPlaytimeVisibility();
@@ -68,12 +80,16 @@ namespace GameShelf
             UpdateCloseWarnings();
         }
 
-        internal void CommitAppearance() { editor.Commit(); }
+        internal void CommitAppearance() { CommitLibraryPageSize(); editor.Commit(); }
+
+        private void ResetAppDexData(object sender, RoutedEventArgs e) => ResetAppDataRequested?.Invoke();
+
+        private void RemoveAppDex(object sender, RoutedEventArgs e) => RemoveAppDexRequested?.Invoke();
 
         internal void FocusQuickShortcut()
         {
-            QuickModifiers.BringIntoView();
-            QuickModifiers.Focus();
+            QuickShortcutButton.BringIntoView();
+            QuickShortcutButton.Focus();
         }
 
         internal void FocusSteamPlaytime()
@@ -103,23 +119,90 @@ namespace GameShelf
             ShortcutManagerRequested?.Invoke();
         }
 
-        private void ChangeQuickModifiers(object sender, RoutedEventArgs e)
+        private void UpdateQuickShortcutLabel()
         {
-            QuickKey.IsEnabled = QuickModifiers.SelectedIndex > 0;
+            QuickShortcutButton.Content = recordingQuickShortcut ? "Press your shortcut…" :
+                quickKey == 0 ? "Record shortcut…" : LaunchHotkeys.Describe(quickModifiers, quickKey);
+            ClearQuickShortcutButton.IsEnabled = quickKey != 0;
+        }
+
+        private void BeginQuickShortcutCapture(object sender, RoutedEventArgs e)
+        {
+            QuickShortcutButton.Focus();
+            recordingQuickShortcut = true;
+            UpdateQuickShortcutLabel();
+            SetQuickShortcutStatus("Press a key combination or a function key. Esc cancels.");
+        }
+
+        private void CancelQuickShortcutCapture(object sender, KeyboardFocusChangedEventArgs e)
+        {
+            if (!recordingQuickShortcut) return;
+            recordingQuickShortcut = false;
+            UpdateQuickShortcutLabel();
+            QuickShortcutStatus.Visibility = Visibility.Collapsed;
+        }
+
+        private void ClearQuickShortcut(object sender, RoutedEventArgs e)
+        {
+            recordingQuickShortcut = false;
+            quickModifiers = quickKey = 0;
+            UpdateQuickShortcutLabel();
+            SetQuickShortcutStatus("Save shortcut to turn off Quick Launch's hotkey.");
+        }
+
+        internal bool HandleShortcutKey(KeyEventArgs e)
+        {
+            if (!recordingQuickShortcut || !QuickShortcutButton.IsKeyboardFocused) return false;
+            e.Handled = true;
+            if (e.IsRepeat) return true;
+            Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+            int modifiers = (int)Keyboard.Modifiers;
+            if (key == Key.Escape && modifiers == 0)
+            {
+                CancelQuickShortcutCapture(null, null);
+                return true;
+            }
+            if (key == Key.LeftAlt || key == Key.RightAlt || key == Key.LeftCtrl || key == Key.RightCtrl ||
+                key == Key.LeftShift || key == Key.RightShift || key == Key.LWin || key == Key.RWin) return true;
+            return RecordQuickShortcut(modifiers, KeyInterop.VirtualKeyFromKey(key));
+        }
+
+        internal bool CaptureRegisteredShortcut(int modifiers, int key) =>
+            recordingQuickShortcut && QuickShortcutButton.IsKeyboardFocused && RecordQuickShortcut(modifiers, key);
+
+        private bool RecordQuickShortcut(int modifiers, int key)
+        {
+            if (!LaunchHotkeys.IsAssignable(modifiers, key))
+            {
+                SetQuickShortcutStatus(key == 0x7b ? "Windows reserves F12. Choose another key." :
+                    "Use a modifier with this key, or choose a function key.");
+                return true;
+            }
+            quickModifiers = modifiers;
+            quickKey = key;
+            recordingQuickShortcut = false;
+            UpdateQuickShortcutLabel();
+            SetQuickShortcutStatus("Press Save shortcut to apply.");
+            return true;
+        }
+
+        private void SetQuickShortcutStatus(string message)
+        {
+            QuickShortcutStatus.SetResourceReference(TextBlock.ForegroundProperty, "AppMuted");
+            QuickShortcutStatus.Text = message;
+            QuickShortcutStatus.Visibility = Visibility.Visible;
         }
 
         private void SaveQuickShortcut(object sender, RoutedEventArgs e)
         {
-            int modifiers = LaunchHotkeys.ModifierValues[Math.Max(0, QuickModifiers.SelectedIndex)];
-            int key = modifiers == 0 ? 0 : (char)QuickKey.SelectedItem;
-            string error = RegisterQuickShortcut?.Invoke(modifiers, key);
+            string error = RegisterQuickShortcut?.Invoke(quickModifiers, quickKey);
             QuickShortcutStatus.SetResourceReference(TextBlock.ForegroundProperty, error == null ? "AppMuted" : "AppDanger");
             if (error != null) AppError.Write(QuickShortcutStatus, error);
-            else QuickShortcutStatus.Text = modifiers == 0 ? "Quick Launch shortcut turned off." : "Shortcut saved.";
+            else QuickShortcutStatus.Text = quickKey == 0 ? "Quick Launch shortcut turned off." : "Shortcut saved.";
             QuickShortcutStatus.Visibility = Visibility.Visible;
             if (error != null) return;
-            preferences.QuickLaunchModifiers = modifiers;
-            preferences.QuickLaunchKey = key;
+            preferences.QuickLaunchModifiers = quickModifiers;
+            preferences.QuickLaunchKey = quickKey;
             save();
         }
 
@@ -198,6 +281,41 @@ namespace GameShelf
             LibrarySyncChanged?.Invoke();
         }
 
+        private void ChangeLibraryPagination(object sender, RoutedEventArgs e)
+        {
+            if (refreshing) return;
+            preferences.DisableLibraryPagination = LibraryPaginationToggle.IsChecked != true;
+            LibraryPageSizePanel.IsEnabled = !preferences.DisableLibraryPagination;
+            LibraryPageSizeInput.Text = preferences.LibraryPageSize.ToString();
+            LibraryPageSizeError.Visibility = Visibility.Collapsed;
+            save();
+            LibraryPaginationChanged?.Invoke();
+        }
+
+        private void CommitLibraryPageSize()
+        {
+            if (refreshing || preferences.DisableLibraryPagination) return;
+            if (!int.TryParse(LibraryPageSizeInput.Text, out int size) || size <= 0)
+            {
+                LibraryPageSizeError.Visibility = Visibility.Visible;
+                return;
+            }
+            LibraryPageSizeError.Visibility = Visibility.Collapsed;
+            if (preferences.LibraryPageSize == size) return;
+            preferences.LibraryPageLimit = size;
+            save();
+            LibraryPaginationChanged?.Invoke();
+        }
+
+        private void SaveLibraryPageSize(object sender, KeyboardFocusChangedEventArgs e) => CommitLibraryPageSize();
+
+        private void LibraryPageSizeKey(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            CommitLibraryPageSize();
+            e.Handled = true;
+        }
+
         private void UpdateSteamPlaytimeVisibility()
         {
             SteamPlaytimeNote.Visibility = preferences.SyncSteamPlaytime ? Visibility.Visible : Visibility.Collapsed;
@@ -225,6 +343,80 @@ namespace GameShelf
             preferences.DisableHoverArtwork = HoverArtworkToggle.IsChecked != true;
             save();
             HoverArtworkChanged?.Invoke();
+        }
+
+        internal void SetArtworkPreview(ImageSource artwork)
+        {
+            artworkPreviewImage = artwork ?? new DrawingImage(new GeometryDrawing(
+                new LinearGradientBrush(Color.FromRgb(65, 173, 168), Color.FromRgb(196, 130, 79), 35), null,
+                new RectangleGeometry(new Rect(0, 0, 320, 180))));
+            if (ArtworkSettingsPanel.Visibility == Visibility.Visible) RefreshArtworkPreview();
+        }
+
+        private void ToggleArtworkSettings(object sender, RoutedEventArgs e)
+        {
+            bool opening = ArtworkSettingsPanel.Visibility != Visibility.Visible;
+            ArtworkSettingsPanel.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
+            ArtworkSettingsButton.Content = opening ? "Hide settings" : "Customize…";
+            if (opening)
+            {
+                ArtworkSettingsPanel.BringIntoView();
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(RefreshArtworkPreview));
+            }
+            else ArtworkPreview.ClearArtwork();
+        }
+
+        private void UpdateArtworkPositions(BackgroundArtworkPosition selected)
+        {
+            bool corners = ArtworkLayoutPicker.SelectedIndex == (int)BackgroundArtworkLayout.Corners;
+            ArtworkPositionLabel.Content = ArtworkLayoutPicker.SelectedIndex == (int)BackgroundArtworkLayout.Full ? "Image focus" : "Position";
+            ArtworkPositionPicker.ItemsSource = corners
+                ? new[] { "Top right + bottom left", "Top left + bottom right" }
+                : new[] { "Top right", "Top left", "Bottom right", "Bottom left", "Center" };
+            int index = (int)selected;
+            if (corners) index = selected == BackgroundArtworkPosition.TopLeft || selected == BackgroundArtworkPosition.BottomRight ? 1 : 0;
+            ArtworkPositionPicker.SelectedIndex = index;
+        }
+
+        private void ChangeArtworkLayout(object sender, SelectionChangedEventArgs e)
+        {
+            if (refreshing || ArtworkLayoutPicker.SelectedIndex < 0) return;
+            refreshing = true;
+            UpdateArtworkPositions(ArtworkLayoutPicker.SelectedIndex == (int)BackgroundArtworkLayout.Full
+                ? BackgroundArtworkPosition.Center : preferences.ArtworkBackgroundPosition);
+            refreshing = false;
+            ChangeArtworkOptions(sender, e);
+        }
+
+        private void ChangeArtworkOptions(object sender, SelectionChangedEventArgs e)
+        {
+            if (refreshing || ArtworkLayoutPicker.SelectedIndex < 0 || ArtworkPositionPicker.SelectedIndex < 0 || ArtworkAnimationPicker.SelectedIndex < 0) return;
+            preferences.ArtworkBackgroundLayout = (BackgroundArtworkLayout)ArtworkLayoutPicker.SelectedIndex;
+            preferences.ArtworkBackgroundPosition = (BackgroundArtworkPosition)ArtworkPositionPicker.SelectedIndex;
+            preferences.ArtworkBackgroundAnimation = (BackgroundArtworkAnimation)ArtworkAnimationPicker.SelectedIndex;
+            save();
+            HoverArtworkChanged?.Invoke();
+            RefreshArtworkPreview();
+        }
+
+        private void RefreshArtworkPreview()
+        {
+            if (ArtworkSettingsPanel.Visibility != Visibility.Visible) return;
+            ArtworkPreview.Configure(preferences.ArtworkBackgroundLayout, preferences.ArtworkBackgroundPosition, preferences.ArtworkBackgroundAnimation);
+            ArtworkPreview.ClearArtwork();
+            ArtworkPreview.ShowArtwork(artworkPreviewImage, preferences.Appearance.Motion, 1);
+        }
+
+        private void ReplayArtworkPreview(object sender, RoutedEventArgs e) => RefreshArtworkPreview();
+
+        private void ResetArtworkSettings(object sender, RoutedEventArgs e)
+        {
+            refreshing = true;
+            ArtworkLayoutPicker.SelectedIndex = (int)BackgroundArtworkLayout.Corners;
+            ArtworkAnimationPicker.SelectedIndex = (int)BackgroundArtworkAnimation.Slide;
+            UpdateArtworkPositions(BackgroundArtworkPosition.TopRight);
+            refreshing = false;
+            ChangeArtworkOptions(sender, null);
         }
 
         internal void SetCornerArtworkOverride(bool active)

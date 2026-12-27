@@ -19,6 +19,7 @@ namespace GameShelf
         }
 
         private readonly Game[] games;
+        private readonly string[] pinnedIds;
         private readonly GameChoice[] choices;
         private HashSet<string> selectedIds;
         private List<string> tileOrder;
@@ -27,9 +28,10 @@ namespace GameShelf
         private bool loading = true;
         internal event Action<QuickLaunchAppearance> Saved;
 
-        internal QuickLaunchSettingsPane(QuickLaunchAppearance look, IEnumerable<Game> games)
+        internal QuickLaunchSettingsPane(QuickLaunchAppearance look, IEnumerable<Game> games, IEnumerable<string> pinnedIds)
         {
             this.games = games.ToArray();
+            this.pinnedIds = pinnedIds.ToArray();
             choices = this.games.OrderBy(game => game.Name, StringComparer.CurrentCultureIgnoreCase)
                 .Select(game => new GameChoice(game)).ToArray();
             InitializeComponent();
@@ -41,6 +43,10 @@ namespace GameShelf
             Radius.Maximum = QuickLaunchAppearance.MaxRadius;
 
             PreviewPanel.Resources["QuickCanQuit"] = false;
+            PreviewPanel.PinnedFilterButton.IsHitTestVisible = false;
+            PreviewPanel.PinnedFilterButton.Focusable = false;
+            PreviewPanel.RecentFilterButton.IsHitTestVisible = false;
+            PreviewPanel.RecentFilterButton.Focusable = false;
             PreviewPanel.LaunchRequested += SelectPreviewTile;
             PreviewPanel.Results.PreviewMouseLeftButtonDown += ArmTileDrag;
             PreviewPanel.Results.PreviewMouseMove += BeginTileDrag;
@@ -63,7 +69,7 @@ namespace GameShelf
             TileColumnsPicker.SelectedIndex = look.TileColumns == 0 ? 0 : look.TileColumns - 1;
             ManualOrderPicker.SelectedIndex = look.ManualTileOrder ? 1 : 0;
             tileOrder = new List<string>(look.TileOrder);
-            GameModePicker.SelectedIndex = look.SelectedGamesOnly ? 1 : 0;
+            GameModePicker.SelectedIndex = look.RecentlyPlayedOnly ? 3 : look.PinnedGamesOnly ? 2 : look.SelectedGamesOnly ? 1 : 0;
             selectedIds = new HashSet<string>(look.SelectedGameIds, StringComparer.Ordinal);
             foreach (var choice in choices) choice.Included = selectedIds.Contains(choice.Game.Id);
             ArtworkToggle.IsChecked = !look.HideArtwork;
@@ -85,6 +91,8 @@ namespace GameShelf
             ManualTileOrder = ManualOrderPicker.SelectedIndex == 1,
             TileOrder = new List<string>(tileOrder),
             SelectedGamesOnly = GameModePicker.SelectedIndex == 1,
+            PinnedGamesOnly = GameModePicker.SelectedIndex == 2,
+            RecentlyPlayedOnly = GameModePicker.SelectedIndex == 3,
             SelectedGameIds = selectedIds.OrderBy(id => id, StringComparer.Ordinal).ToList(),
             HideArtwork = ArtworkToggle.IsChecked != true
         };
@@ -96,6 +104,7 @@ namespace GameShelf
             PreviewPanel.Width = look.Width;
             PreviewPanel.ApplyLook(look, look.UsesManualOrder ? 230 : double.PositiveInfinity);
             bool arranging = look.UsesManualOrder;
+            ManualOrderPicker.IsEnabled = !look.RecentlyPlayedOnly;
             ArrangeHint.Visibility = arranging ? Visibility.Visible : Visibility.Collapsed;
             PreviewFrame.IsHitTestVisible = arranging;
             KeyboardNavigation.SetTabNavigation(PreviewFrame, arranging ? KeyboardNavigationMode.Continue : KeyboardNavigationMode.None);
@@ -136,15 +145,19 @@ namespace GameShelf
         {
             if (loading) return;
             var look = ReadControls();
+            if (ReferenceEquals(sender, GameModePicker)) UpdatePreview(sender, e);
             if (look.UsesManualOrder && tileOrder.Count == 0)
             {
                 tileOrder.AddRange(AutomaticOrder(games).Select(game => game.Id));
                 look.TileOrder = tileOrder;
             }
-            var visible = look.VisibleGames(games);
-            var examples = look.UsesManualOrder ? look.OrderTiles(visible).ToArray() :
+            PreviewPanel.PinnedFilterButton.IsChecked = look.PinnedGamesOnly;
+            PreviewPanel.RecentFilterButton.IsChecked = look.RecentlyPlayedOnly;
+            var visible = look.VisibleGames(games, pinnedIds);
+            var examples = look.RecentlyPlayedOnly ? visible.Take(QuickLaunchAppearance.MaxRows).ToArray() :
+                look.UsesManualOrder ? look.OrderTiles(visible).ToArray() :
                 AutomaticOrder(visible).Take(QuickLaunchAppearance.MaxRows).ToArray();
-            if (games.Length == 0 && !look.SelectedGamesOnly)
+            if (games.Length == 0 && !look.SelectedGamesOnly && !look.PinnedGamesOnly && !look.RecentlyPlayedOnly)
             {
                 var artwork = Game.CustomBackdrop();
                 PreviewPanel.Results.ItemsSource = new[]
@@ -156,7 +169,8 @@ namespace GameShelf
             else PreviewPanel.Results.ItemsSource = examples;
             bool empty = PreviewPanel.Results.Items.Count == 0;
             PreviewPanel.Results.SelectedIndex = empty ? -1 : 0;
-            PreviewPanel.NoResults.Text = "Choose games to show in Quick Launch.";
+            PreviewPanel.NoResults.Text = look.RecentlyPlayedOnly ? "Recently played apps will appear here." :
+                look.PinnedGamesOnly ? "Pin apps from the library to show them here." : "Choose games to show in Quick Launch.";
             PreviewPanel.NoResults.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
             SelectedCount.Text = choices.Count(choice => choice.Included) + " selected";
         }

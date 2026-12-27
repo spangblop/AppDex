@@ -7,16 +7,41 @@ namespace GameShelf
     internal static class AppDataReset
     {
         private const string MarkerHeader = "AppDex reset 1:";
+        private const string RemovalMarkerHeader = "AppDex remove 1:";
+        private const string KeepDataRemovalMarkerHeader = "AppDex remove app 1:";
 
         // The library window stages the request. Only the outer host may apply it,
         // after the activity tracker, preference writer and tray process have stopped.
         internal static void Stage(string folder)
         {
             folder = CheckedFolder(folder);
-            string marker = folder + ".pending-reset";
+            StageRequest(folder + ".pending-reset", MarkerHeader);
+        }
+
+        internal static void StageRemoval(string folder)
+        {
+            StageRemovalRequest(folder, RemovalMarkerHeader);
+        }
+
+        internal static void StageApplicationRemoval(string folder)
+        {
+            StageRemovalRequest(folder, KeepDataRemovalMarkerHeader);
+        }
+
+        private static void StageRemovalRequest(string folder, string header)
+        {
+            string marker = CheckedFolder(folder) + ".pending-remove";
+            if (File.Exists(marker) && (new FileInfo(marker).Length != header.Length + 32 ||
+                !File.ReadAllText(marker).StartsWith(header, StringComparison.Ordinal)))
+                throw new IOException("A different AppDex removal request is already pending.");
+            StageRequest(marker, header);
+        }
+
+        private static void StageRequest(string marker, string header)
+        {
             if (File.Exists(marker)) return;
-            Directory.CreateDirectory(Path.GetDirectoryName(folder));
-            byte[] contents = Encoding.UTF8.GetBytes(MarkerHeader + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.GetDirectoryName(marker));
+            byte[] contents = Encoding.UTF8.GetBytes(header + Guid.NewGuid().ToString("N"));
             string staging = marker + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
@@ -64,6 +89,31 @@ namespace GameShelf
             }
             string restore = folder + ".pending-restore";
             if (File.Exists(restore)) File.Delete(restore);
+            File.Delete(marker);
+            return true;
+        }
+
+        internal static bool ApplyPendingRemoval(string folder)
+        {
+            folder = CheckedFolder(folder);
+            string marker = folder + ".pending-remove";
+            if (!File.Exists(marker)) return false;
+            long length = new FileInfo(marker).Length;
+            if (length != RemovalMarkerHeader.Length + 32 && length != KeepDataRemovalMarkerHeader.Length + 32)
+                throw new InvalidDataException("The AppDex removal request is invalid.");
+            string request = File.ReadAllText(marker);
+            bool removeData = request.StartsWith(RemovalMarkerHeader, StringComparison.Ordinal);
+            string header = removeData ? RemovalMarkerHeader : KeepDataRemovalMarkerHeader;
+            if (!request.StartsWith(header, StringComparison.Ordinal) ||
+                !Guid.TryParseExact(request.Substring(header.Length), "N", out _))
+                throw new InvalidDataException("The AppDex removal request is invalid.");
+            if (removeData)
+            {
+                Stage(folder);
+                ApplyPending(folder);
+                string backups = LibraryBackup.AutomaticFolder(folder);
+                if (Directory.Exists(backups)) DeleteTree(backups);
+            }
             File.Delete(marker);
             return true;
         }

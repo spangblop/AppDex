@@ -84,6 +84,22 @@
                   Margin="0,3,0,0" Visibility="Collapsed"/>
             </WrapPanel>
           </Grid>
+          <Expander x:Name="ArtworkSearch" Header="Search cover artwork" Expanded="OpenArtworkSearch" Margin="0,10,0,0" Foreground="{DynamicResource AppText}">
+            <StackPanel Margin="0,7,0,0">
+              <TextBlock Text="Find game artwork from the Steam store." Foreground="{DynamicResource AppMuted}" TextWrapping="Wrap" Margin="0,0,0,5"/>
+              <DockPanel>
+                <Button x:Name="ArtworkSearchButton" DockPanel.Dock="Right" Content="Search" Click="SearchCoverArtwork"
+                    Style="{StaticResource ActionButton}" Margin="6,0,0,0"/>
+                <TextBox x:Name="ArtworkSearchQuery" Style="{StaticResource EditorField}" PreviewKeyDown="ArtworkSearchKey" MaxLength="160"
+                    AutomationProperties.Name="Artwork search query"/>
+              </DockPanel>
+              <ComboBox x:Name="ArtworkSearchTitles" Height="32" Margin="0,6,0,0" Visibility="Collapsed"
+                  DisplayMemberPath="Name" SelectionChanged="ChooseArtworkTitle" AutomationProperties.Name="Matching Steam games"/>
+              <WrapPanel x:Name="ArtworkSearchChoices" Margin="0,6,0,0"/>
+              <TextBlock x:Name="ArtworkSearchStatus" Foreground="{DynamicResource AppMuted}" TextWrapping="Wrap"
+                  Margin="0,3,0,0" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+          </Expander>
           <Expander x:Name="ArtworkPosition" Header="Position artwork" Margin="0,10,0,0" Foreground="{DynamicResource AppText}">
             <StackPanel x:Name="ArtworkPositionPane" Margin="0,7,0,0" SizeChanged="ResizeArtworkPreview">
               <local:ArtworkBorder x:Name="ArtworkPositionPreview" Width="320" Height="180" HorizontalAlignment="Left"

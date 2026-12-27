@@ -19,7 +19,7 @@ namespace GameShelf
     public partial class LibraryWindow
     {
         private const double GroupZoneInset = .23;
-        private enum DropKind { Reorder, Group, Pin }
+        private enum DropKind { Reorder, Group, Pin, Unpin }
 
         private sealed class DropPosition
         {
@@ -297,7 +297,8 @@ namespace GameShelf
                 Pins = new PinDragLayout(Pinned.Children.OfType<Button>().ToArray(), id, IsCinematic),
                 Timing = preferences.ShowDragFrameTiming ? new DragFrameMeter() : null,
                 BaseIndices = order.Select((key, index) => new { key, index }).ToDictionary(pair => pair.key, pair => pair.index),
-                Preview = new DragAdorner(Page, image, (Brush)FindResource("AppAccentText"), preferences.Appearance.TileCorner)
+                Preview = new DragAdorner(Page, image, (Brush)FindResource("AppAccentText"),
+                    (Brush)FindResource("AppDanger"), preferences.Appearance.TileCorner)
             };
             // Taking mouse capture can dispatch input before it returns. Reserve the preview first.
             tileDrag = drag;
@@ -355,6 +356,12 @@ namespace GameShelf
             {
                 Point within = Page.TranslatePoint(pointer, Pinned);
                 return FindPinDestination(drag.Pins, drag.Pins.Horizontal ? within.X : within.Y);
+            }
+            if (drag.FromPins)
+            {
+                var area = IsCinematic ? (FrameworkElement)PinnedArea : PinnedRail;
+                var bounds = area.IsVisible ? new Rect(area.TranslatePoint(new Point(), Page), area.RenderSize) : Rect.Empty;
+                return bounds.Contains(pointer) ? null : new DropPosition { Kind = DropKind.Unpin, Label = "Remove from pinned" };
             }
             if (!CanReorder(drag) || !viewport.Contains(pointer)) return null;
             Point point = Page.TranslatePoint(pointer, Covers);
@@ -423,6 +430,7 @@ namespace GameShelf
             Rect clip = viewport;
             bool emphasize = false;
             bool pinTarget = target?.Kind == DropKind.Pin;
+            bool removePin = target?.Kind == DropKind.Unpin;
             ProjectPins(drag.Pins, pinTarget ? target.Slot : (int?)null, true);
             drag.Source.Opacity = drag.Insertion != null || (pinTarget && drag.FromPins) ? 0 : .36;
             if (target != null)
@@ -432,18 +440,19 @@ namespace GameShelf
                     clip = PinViewport();
                     guide = PinGuide(drag.Pins, target.Slot, clip);
                 }
-                else
+                else if (!removePin)
                 {
                     Rect slot = drag.Slots[target.Slot];
                     guide = new Rect(Covers.TranslatePoint(slot.TopLeft, Page), slot.Size);
                     if (target.Kind == DropKind.Group) { emphasize = true; guide.Inflate(3, 3); }
                 }
             }
-            Point origin = pointer - (Vector)drag.Anchor;
-            origin.X = Math.Max(1, Math.Min(origin.X, Page.ActualWidth - drag.Size.Width - 1));
-            origin.Y = Math.Max(1, Math.Min(origin.Y, Page.ActualHeight - drag.Size.Height - 1));
+            Size avatarSize = removePin ? new Size(160, 37) : drag.Size;
+            Point origin = pointer - (removePin ? new Vector(avatarSize.Width / 2, avatarSize.Height / 2) : (Vector)drag.Anchor);
+            origin.X = Math.Max(1, Math.Min(origin.X, Page.ActualWidth - avatarSize.Width - 1));
+            origin.Y = Math.Max(1, Math.Min(origin.Y, Page.ActualHeight - avatarSize.Height - 1));
             var overlay = preferences.ShowDragTargets ? DrawDragTargets(drag, viewport) : null;
-            drag.Preview.Update(new Rect(origin, drag.Size), clip, guide, emphasize, target == null ? null : target.Label, overlay);
+            drag.Preview.Update(new Rect(origin, avatarSize), clip, guide, emphasize, target == null ? null : target.Label, overlay, removePin);
         }
 
         private DrawingGroup DrawDragTargets(TileDrag drag, Rect viewport)
@@ -660,6 +669,15 @@ namespace GameShelf
                 PinFromDrag(drag.Id, target.Slot);
                 return;
             }
+            if (target.Kind == DropKind.Unpin)
+            {
+                if (drag.Source.DataContext is Game app)
+                {
+                    UnpinWithUndo(app);
+                    PlayUiSound(UiCue.Drop);
+                }
+                return;
+            }
 
             if (target.Kind == DropKind.Reorder)
             {
@@ -708,31 +726,34 @@ namespace GameShelf
         {
             private readonly ImageSource image;
             private readonly Pen outline;
+            private readonly Pen removalOutline;
             private readonly Brush accent;
             private readonly double radius;
             private Rect clip, guide;
-            private bool grouping;
+            private bool grouping, removing;
             private string label;
             private DrawingGroup overlay;
             private FormattedText timing;
             internal Rect Avatar { get; private set; }
 
-            internal DragAdorner(UIElement element, ImageSource image, Brush accent, double radius) : base(element)
+            internal DragAdorner(UIElement element, ImageSource image, Brush accent, Brush danger, double radius) : base(element)
             {
                 this.image = image;
                 this.accent = accent;
                 this.radius = radius;
                 outline = new Pen(accent, 2);
+                removalOutline = new Pen(danger, 1.5);
                 IsHitTestVisible = false;
             }
 
-            internal void Update(Rect avatar, Rect viewport, Rect marker, bool group, string text, DrawingGroup targets)
+            internal void Update(Rect avatar, Rect viewport, Rect marker, bool group, string text, DrawingGroup targets, bool removePin)
             {
-                if (Avatar == avatar && clip == viewport && guide == marker && grouping == group && label == text && overlay == targets) return;
+                if (Avatar == avatar && clip == viewport && guide == marker && grouping == group && label == text && overlay == targets && removing == removePin) return;
                 Avatar = avatar;
                 clip = viewport;
                 guide = marker;
                 grouping = group;
+                removing = removePin;
                 label = text;
                 overlay = targets;
                 InvalidateVisual();
@@ -767,10 +788,21 @@ namespace GameShelf
                 dc.PushOpacity(0.65);
                 dc.DrawRoundedRectangle(Brushes.Black, null, shadow, radius, radius);
                 dc.Pop();
-                dc.PushOpacity(0.93);
-                dc.DrawImage(image, Avatar);
-                dc.Pop();
-                dc.DrawRoundedRectangle(null, outline, Avatar, radius, radius);
+                if (removing)
+                {
+                    var removeText = new FormattedText(label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                        new Typeface("Segoe UI Semibold"), 13, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                    dc.DrawRoundedRectangle(Brushes.Black, removalOutline, Avatar, 7, 7);
+                    dc.DrawText(removeText, new Point(Avatar.X + (Avatar.Width - removeText.Width) / 2,
+                        Avatar.Y + (Avatar.Height - removeText.Height) / 2));
+                }
+                else
+                {
+                    dc.PushOpacity(0.93);
+                    dc.DrawImage(image, Avatar);
+                    dc.Pop();
+                    dc.DrawRoundedRectangle(null, outline, Avatar, radius, radius);
+                }
                 if (timing != null)
                 {
                     double leftEdge = Math.Max(8, RenderSize.Width - timing.Width - 26);
@@ -778,7 +810,7 @@ namespace GameShelf
                     dc.DrawRoundedRectangle(Brushes.Black, outline, meter, 6, 6);
                     dc.DrawText(timing, new Point(meter.Left + 8, meter.Top + 6));
                 }
-                if (label == null) return;
+                if (label == null || removing) return;
                 var text = new FormattedText(label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
                     new Typeface("Segoe UI Semibold"), 13, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip)
                     { MaxTextWidth = Math.Max(70, Math.Min(240, RenderSize.Width - 24)), Trimming = TextTrimming.CharacterEllipsis };

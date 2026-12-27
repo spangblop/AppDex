@@ -10,6 +10,7 @@ namespace GameShelf
         private bool scrolling;
         private bool horizontal;
         private double target;
+        private TimeSpan? lastFrame;
 
         protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
         {
@@ -28,10 +29,13 @@ namespace GameShelf
             horizontal = across;
             double extent = across ? ScrollableWidth : ScrollableHeight;
             double offset = across ? HorizontalOffset : VerticalOffset;
-            target = Math.Max(0, Math.Min(extent, (scrolling ? target : offset) + distance));
+            // A change in wheel direction should respond immediately, even during a glide.
+            bool continuing = scrolling && (target - offset) * distance >= 0;
+            target = Math.Max(0, Math.Min(extent, (continuing ? target : offset) + distance));
             if (!scrolling)
             {
                 scrolling = true;
+                lastFrame = null;
                 CompositionTarget.Rendering += Animate;
                 Unloaded += StopOnUnload;
             }
@@ -45,6 +49,10 @@ namespace GameShelf
 
         private void Animate(object sender, EventArgs e)
         {
+            var frame = ((RenderingEventArgs)e).RenderingTime;
+            if (lastFrame == frame) return;
+            double elapsed = lastFrame.HasValue ? (frame - lastFrame.Value).TotalMilliseconds : 1000.0 / 60;
+            lastFrame = frame;
             target = Math.Min(target, horizontal ? ScrollableWidth : ScrollableHeight);
             double offset = horizontal ? HorizontalOffset : VerticalOffset;
             double difference = target - offset;
@@ -53,7 +61,12 @@ namespace GameShelf
                 ScrollToOffset(target);
                 Stop();
             }
-            else ScrollToOffset(offset + difference * 0.24);
+            else
+            {
+                // Use elapsed time so the glide is consistent across display refresh rates.
+                double fraction = 1 - Math.Exp(-Math.Max(0, Math.Min(elapsed, 50)) / 70);
+                ScrollToOffset(offset + difference * fraction);
+            }
         }
 
         private void ScrollToOffset(double offset)
@@ -64,7 +77,7 @@ namespace GameShelf
 
         private void StopOnUnload(object sender, System.Windows.RoutedEventArgs e) { Stop(); }
 
-        private void Stop()
+        internal void Stop()
         {
             if (!scrolling) return;
             scrolling = false;

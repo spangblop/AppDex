@@ -48,6 +48,7 @@ namespace GameShelf
         private string activeGroupId;
         private string libraryQuery = "";
         private double libraryOffset;
+        private int currentLibraryPage, libraryPageCount = 1, savedLibraryPage;
         private bool switchingScope;
         private Point? lastGameHoverPosition;
         private Button artworkHoverTile;
@@ -291,22 +292,17 @@ namespace GameShelf
             foreach (var game in scope)
                 if ((source == null || game.Source == source) && (terms.Length == 0 || game.Matches(terms)))
                     matching.Add(game.Id);
-            // Only search and playtime sorting keep the same controls, layout and handlers.
-            reuseTiles = reuseTiles && group == null && preferences.Sort != 2 && !ExperimentalLayout &&
-                !massEditMode && Covers.Children.Count == visible.Count && easterEggTile == null;
-            if (reuseTiles) RetainMatchingTiles(matching);
-            else ClearTiles();
-            if (!ExperimentalLayout && group == null && all.Count > 0) AddModdedInstanceTile();
-            else ClearModdedInstanceTile();
+            var ordered = new List<string>();
+            var groups = new Dictionary<string, AppGroup>();
             int shown = matching.Count;
             if (group != null)
             {
-                foreach (string id in group.Apps.Where(matching.Contains)) AddTile(all[id]);
+                ordered.AddRange(group.Apps.Where(matching.Contains));
             }
             else if (preferences.Sort == 2)
             {
                 shown = 0;
-                var groups = preferences.Groups.ToDictionary(item => item.Id);
+                groups = preferences.Groups.ToDictionary(item => item.Id);
                 foreach (string id in preferences.Order)
                 {
                     AppGroup folder;
@@ -317,12 +313,12 @@ namespace GameShelf
                         int matches = folder.Apps.Count(app => matching.Contains(app) || titleMatch &&
                             (source == null || all[app].Source == source));
                         if (matches == 0) continue;
-                        AddGroupTile(folder, all);
+                        ordered.Add(id);
                         shown += matches;
                     }
                     else if (matching.Contains(id))
                     {
-                        AddTile(all[id]);
+                        ordered.Add(id);
                         shown++;
                     }
                 }
@@ -330,21 +326,44 @@ namespace GameShelf
             else
             {
                 var matches = matching.Count == all.Count ? Games : Games.Where(game => matching.Contains(game.Id));
-                var ordered = preferences.Sort == 1 ? matches.OrderByDescending(game => game.PlayTicks).ThenByDescending(game => game.Launches)
+                var sorted = preferences.Sort == 1 ? matches.OrderByDescending(game => game.PlayTicks).ThenByDescending(game => game.Launches)
                     : matches.OrderByDescending(game => game.Launches).ThenByDescending(game => game.PlayTicks);
-                foreach (var game in ordered)
-                {
-                    if (reuseTiles && tiles.TryGetValue(game.Id, out var tile)) PlaceTile(game.Id, tile);
-                    else AddTile(game);
-                }
+                ordered.AddRange(sorted.Select(game => game.Id));
             }
             bool hasEasterEgg = preferences.EasterEgg == EasterEggState.Armed || fadingEasterEggTile != null;
             bool showEasterEgg = hasEasterEgg && group == null && source == null && terms.Length == 0;
-            if (showEasterEgg)
+            if (showEasterEgg) shown++;
+            int totalEntries = ordered.Count + (showEasterEgg ? 1 : 0);
+            int pageSize = preferences.DisableLibraryPagination ? Math.Max(1, totalEntries) : preferences.LibraryPageSize;
+            libraryPageCount = totalEntries == 0 ? 1 : 1 + (totalEntries - 1) / pageSize;
+            int clampedPage = Math.Min(currentLibraryPage, libraryPageCount - 1);
+            if (clampedPage != currentLibraryPage)
             {
-                AddEasterEggTile();
-                shown++;
+                currentLibraryPage = clampedPage;
+                ResetLibraryScroll();
             }
+            int first = currentLibraryPage * pageSize;
+            var pageIds = ordered.Skip(first).Take(pageSize).ToArray();
+            bool showPageEasterEgg = showEasterEgg && ordered.Count >= first && ordered.Count - first < pageSize;
+
+            // Keep surviving templates during searches and activity resorts, within the current page.
+            reuseTiles = reuseTiles && group == null && preferences.Sort != 2 && !ExperimentalLayout &&
+                !massEditMode && Covers.Children.Count == visible.Count && easterEggTile == null;
+            if (reuseTiles) RetainMatchingTiles(new HashSet<string>(pageIds));
+            else ClearTiles();
+            if (!ExperimentalLayout && group == null && all.Count > 0) AddModdedInstanceTile();
+            else ClearModdedInstanceTile();
+            foreach (string id in pageIds)
+            {
+                if (groups.TryGetValue(id, out var folder)) AddGroupTile(folder, all);
+                else if (reuseTiles && tiles.TryGetValue(id, out var tile)) PlaceTile(id, tile);
+                else AddTile(all[id]);
+            }
+            if (showPageEasterEgg) AddEasterEggTile();
+            LibraryPagination.Visibility = libraryPageCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+            LibraryPageLabel.Text = "Page " + (currentLibraryPage + 1) + " of " + libraryPageCount;
+            LibraryPagePrevious.IsEnabled = currentLibraryPage > 0;
+            LibraryPageNext.IsEnabled = currentLibraryPage + 1 < libraryPageCount;
             bool showSyncIntro = all.Count == 0 && !hasEasterEgg && catalog.LoadError == null && !AppBuild.IsPreview;
             EmptyLibraryIntro.Visibility = showSyncIntro ? Visibility.Visible : Visibility.Collapsed;
             LibraryScroll.Visibility = showSyncIntro ? Visibility.Collapsed : Visibility.Visible;
@@ -375,6 +394,34 @@ namespace GameShelf
 
         private static string AppCount(int count) { return count + (count == 1 ? " app" : " apps"); }
 
+        private void ResetLibraryScroll()
+        {
+            LibraryScroll.Stop();
+            LibraryScroll.ScrollToTop();
+            LibraryScroll.ScrollToHorizontalOffset(0);
+        }
+
+        private void ResetLibraryPage()
+        {
+            currentLibraryPage = 0;
+            ResetLibraryScroll();
+        }
+
+        private void ChangeLibraryPage(int direction)
+        {
+            int next = Math.Max(0, Math.Min(libraryPageCount - 1, currentLibraryPage + direction));
+            if (next == currentLibraryPage) return;
+            if (tileDrag != null) EndTileDrag(false);
+            CloseTilePlayMenu();
+            CloseMenu();
+            currentLibraryPage = next;
+            ResetLibraryScroll();
+            RenderArrangement(libraryById);
+        }
+
+        private void PreviousLibraryPage(object sender, RoutedEventArgs e) => ChangeLibraryPage(-1);
+        private void NextLibraryPage(object sender, RoutedEventArgs e) => ChangeLibraryPage(1);
+
         private void GoHome(object sender, RoutedEventArgs e)
         {
             if (AppBuild.IsPreview && ReferenceEquals(sender, LibraryHome)) ShowPreviewNotice(LibraryHome);
@@ -387,10 +434,11 @@ namespace GameShelf
             {
                 libraryQuery = SearchBox.Text;
                 libraryOffset = IsCinematic ? LibraryScroll.HorizontalOffset : LibraryScroll.VerticalOffset;
+                savedLibraryPage = currentLibraryPage;
             }
             activeGroupId = group.Id;
             SetLibraryControls("", 0);
-            if (IsCinematic) LibraryScroll.ScrollToHorizontalOffset(0); else LibraryScroll.ScrollToTop();
+            ResetLibraryPage();
             RenderLibrary();
             AnimateView(12);
             BackToLibrary.Focus();
@@ -399,6 +447,7 @@ namespace GameShelf
         private void RestoreLibraryScope()
         {
             activeGroupId = null;
+            currentLibraryPage = savedLibraryPage;
             SetLibraryControls(libraryQuery, preferences.Source);
         }
 
@@ -695,8 +744,7 @@ namespace GameShelf
                 new MenuChoice("Play history…", () => OpenGamePlayHistory(app)),
                 new MenuChoice(preferences.Pins.Contains(app.Id) ? "Unpin app" : "Pin app", () =>
                 {
-                    if (!preferences.Pins.Remove(app.Id)) preferences.Pins.Add(app.Id);
-                    CommitPreferences();
+                    ToggleAppPin(app);
                 })
             };
             items.InsertRange(1, app.Settings.LaunchProfiles.Select(profile =>
@@ -757,7 +805,7 @@ namespace GameShelf
             keep.Click += delegate { ClosePanel(); };
             remove.Click += delegate
             {
-                try { catalog.Remove(app); ClosePanel(); AfterRemoval(app); }
+                try { var removal = catalog.RemoveForUndo(app); ClosePanel(); AfterRemoval(removal); }
                 catch (Exception error) { AppError.Write(question, "Couldn't remove the app. " + error.Message); }
             };
             ShowPanel("Remove app", layout);
@@ -772,13 +820,110 @@ namespace GameShelf
             return question;
         }
 
-        private void AfterRemoval(Game app)
+        private void AfterRemoval(GameCatalog.Removal removal)
         {
+            var app = removal.App;
+            var original = preferences.Copy();
             CancelPendingLaunch(app);
             lastClick.Remove(app);
             CommitPreferences();
             Announce("Removed " + app.Name + " from the library.");
             GameShortcutsChanged?.Invoke();
+            OfferUndo("Undo app removal", app.Name, () =>
+            {
+                catalog.RestoreRemoval(removal);
+                RestoreAppPreferences(app.Id, original);
+                CommitPreferences();
+                RefreshActivityRequested?.Invoke();
+                GameShortcutsChanged?.Invoke();
+                Announce("Restored " + app.Name + ".");
+            }, () => catalog.DiscardRemoval(removal));
+        }
+
+        private Action undoRemoval, expireRemoval;
+        private readonly DispatcherTimer undoTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(30) };
+
+        private void OfferUndo(string label, string name, Action undo, Action expire = null)
+        {
+            DiscardUndo();
+            undoRemoval = undo;
+            expireRemoval = expire;
+            UndoRemovalButton.Content = label;
+            UndoRemovalButton.ToolTip = name;
+            UndoRemovalButton.Visibility = Visibility.Visible;
+            undoTimer.Tick += ExpireUndo;
+            undoTimer.Start();
+        }
+
+        private void ExpireUndo(object sender, EventArgs e) => DiscardUndo();
+
+        private void DiscardUndo()
+        {
+            undoTimer.Stop();
+            undoTimer.Tick -= ExpireUndo;
+            undoRemoval = null;
+            expireRemoval?.Invoke();
+            expireRemoval = null;
+            if (UndoRemovalButton != null) UndoRemovalButton.Visibility = Visibility.Collapsed;
+        }
+
+        private void UndoLastRemoval(object sender, RoutedEventArgs e)
+        {
+            if (undoRemoval == null) return;
+            try { undoRemoval(); DiscardUndo(); }
+            catch (Exception error) { AnnounceError("Couldn't undo the removal. " + error.Message); }
+        }
+
+        private void RestoreAppPreferences(string id, LibraryPreferences original)
+        {
+            var previousGroup = original.GroupOf(id);
+            if (previousGroup == null)
+                RestorePosition(preferences.Order, original.Order, id);
+            else
+            {
+                var group = preferences.Groups.FirstOrDefault(item => item.Id == previousGroup.Id);
+                if (group == null)
+                {
+                    group = new AppGroup { Id = previousGroup.Id, Name = previousGroup.Name, Open = previousGroup.Open };
+                    preferences.Groups.Add(group);
+                    RestorePosition(preferences.Order, original.Order, group.Id);
+                }
+                RestorePosition(group.Apps, previousGroup.Apps, id);
+            }
+            RestorePosition(preferences.Pins, original.Pins, id);
+            RestorePosition(preferences.RememberInstanceWithoutPrompt, original.RememberInstanceWithoutPrompt, id);
+            RestorePosition(preferences.RememberQuickLaunchInstanceWithoutPrompt, original.RememberQuickLaunchInstanceWithoutPrompt, id);
+            if (original.SelectedInstances.TryGetValue(id, out string selected)) preferences.SelectedInstances[id] = selected;
+            if (original.DefaultInstances.TryGetValue(id, out string preferred)) preferences.DefaultInstances[id] = preferred;
+            if (original.SteamPlaytimeOverrides.TryGetValue(id, out bool linked)) preferences.SteamPlaytimeOverrides[id] = linked;
+        }
+
+        private static void RestorePosition(List<string> target, List<string> original, string id)
+        {
+            int index = original.IndexOf(id);
+            if (index >= 0 && !target.Contains(id)) target.Insert(Math.Min(index, target.Count), id);
+        }
+
+        private void ToggleAppPin(Game app)
+        {
+            if (preferences.Pins.Contains(app.Id)) UnpinWithUndo(app);
+            else { preferences.Pins.Add(app.Id); CommitPreferences(); }
+        }
+
+        private void UnpinWithUndo(Game app)
+        {
+            int index = preferences.Pins.IndexOf(app.Id);
+            if (index < 0) return;
+            preferences.Pins.RemoveAt(index);
+            CommitPreferences();
+            Announce("Removed " + app.Name + " from Pinned.");
+            OfferUndo("Undo unpin", app.Name, () =>
+            {
+                if (!Games.Contains(app)) throw new InvalidOperationException("This app is no longer in the library.");
+                if (!preferences.Pins.Contains(app.Id)) preferences.Pins.Insert(Math.Min(index, preferences.Pins.Count), app.Id);
+                CommitPreferences();
+                Announce("Pinned " + app.Name + ".");
+            });
         }
 
         private void ResizeLibrary()
