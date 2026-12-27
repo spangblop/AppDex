@@ -1,6 +1,6 @@
 namespace GameShelf
 {
-    internal enum WhatsNewFeature { ShortcutDrop, EpicSync }
+    internal enum WhatsNewFeature { ShortcutDrop, QuickLaunch, Artwork, Library, Backups }
 
     internal static class WhatsNew
     {
@@ -10,10 +10,16 @@ namespace GameShelf
 
         // Keep the same card layout for future releases, with a cropped screenshot and a short title for each feature.
         internal static readonly (WhatsNewFeature Feature, string Preview, string Heading, string Description)[] Features = {
-            (WhatsNewFeature.ShortcutDrop, null, "Drag and drop shortcuts",
-                "Drag desktop shortcuts, games and websites into the window to add them to your library."),
-            (WhatsNewFeature.EpicSync, null, "Epic Games sync fixed",
-                "The new Epic Games Launcher is supported. Turn sync off and back on to restore previously removed games.")
+            (WhatsNewFeature.ShortcutDrop, null, "Improved shortcut importing",
+                "Drag shortcuts into the window, including apps with launch arguments and working directories."),
+            (WhatsNewFeature.QuickLaunch, null, "Customize Quick Launch",
+                "Choose your own keyboard shortcut, and filter the list to pinned or recently played games."),
+            (WhatsNewFeature.Artwork, null, "Customize artwork",
+                "Search for Steam cover artwork and personalize your library background, layout and animation."),
+            (WhatsNewFeature.Library, null, "A more flexible library",
+                "Find missing games, undo accidental removals, and customize how many apps appear per page."),
+            (WhatsNewFeature.Backups, null, "Automatic backups",
+                "Daily backups protect your library, artwork, playtime and settings. Restore them from Backup and restore.")
         };
 
         internal static bool ShouldShow(LibraryPreferences preferences) =>

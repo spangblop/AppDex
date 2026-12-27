@@ -50,6 +50,7 @@ namespace GameShelf
         private bool stopping;
         private bool syncSteam, syncEpic;
         private bool automaticBackupsDisabled, automaticBackupRunning;
+        private Task automaticBackupTask;
         private DateTime nextAutomaticBackupCheck;
         private bool awaitingSteamIdentityScan;
 #if !APPDEX_MANUAL_DOWNLOAD
@@ -172,6 +173,9 @@ namespace GameShelf
         private void StopTray(bool handOffRecentSample = false)
         {
             if (hotkeys == null) return;
+            // The window owns the profile after this handoff. Finish any in-flight backup first.
+            try { automaticBackupTask?.GetAwaiter().GetResult(); }
+            catch (Exception error) { if (!stopping) Notify("Automatic backup couldn't complete. " + error.Message); }
 #if !APPDEX_MANUAL_DOWNLOAD
             updateCheck?.Cancel();
             updateNotices.Close();
@@ -266,10 +270,11 @@ namespace GameShelf
             {
                 if (!LibraryBackup.AutomaticBackupDue(profileDirectory, DateTime.UtcNow)) return;
                 activity?.Save(activityFile);
-                await Task.Run(() => LibraryBackup.CreateAutomaticBackup(profileDirectory, DateTime.UtcNow));
+                automaticBackupTask = Task.Run(() => LibraryBackup.CreateAutomaticBackup(profileDirectory, DateTime.UtcNow));
+                await automaticBackupTask;
             }
             catch (Exception error) { if (!stopping) Notify("Automatic backup couldn't complete. " + error.Message); }
-            finally { automaticBackupRunning = false; }
+            finally { automaticBackupRunning = false; automaticBackupTask = null; }
         }
 
 #if !APPDEX_MANUAL_DOWNLOAD

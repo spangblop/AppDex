@@ -149,7 +149,8 @@ namespace GameShelf
             bool downgrade = selectedRelease != null && update.Version < AppUpdates.BuildVersion;
             var description = new TextBlock {
                 Text = downgrade ? "Switch from " + AppUpdates.CurrentLabel + " to AppDex " + update.Version.ToString(3) +
-                    "? AppDex will back up your current executable and library data files first." :
+                    "? AppDex will save your current executable and a complete profile backup first. Older builds may not support newer settings. " +
+                    "AppDex 1.3.0 will recover its newer preferences when you return. You can also restore the full Before downgrade backup from Backup and restore, which replaces your current profile." :
                     "AppDex " + update.Version.ToString(3) + " is ready to download. You’re running " + AppUpdates.CurrentLabel + ".",
                 TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) };
             var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed,
@@ -253,6 +254,7 @@ namespace GameShelf
             {
                 if (installingUpdate || QuitRequested == null) return;
                 if (reportSending) return;
+                if (HasBackupOperation) { Announce("Wait for the backup operation to finish."); return; }
                 bool simulate = simulateNextUpdateFailure;
                 simulateNextUpdateFailure = false;
                 reportPanel.Visibility = Visibility.Collapsed;
@@ -343,26 +345,9 @@ namespace GameShelf
         }
 
         private static string FormatUpdateFailureReport(Version target, string phase, Exception error, bool simulated)
-        {
-            string code = simulated ? "SIMULATED_UPDATE_BLOCK" : "0x" + unchecked((uint)error.HResult).ToString("X8");
-            string native = !simulated && error is Win32Exception win32 ? "\nNative error: " + win32.NativeErrorCode : "";
-            return (simulated ? "[DEVELOPER TEST] Simulated update failure" : "Update failure report") +
-                "\nCurrent build: " + AppUpdates.CurrentLabel + "\nTarget build: " + target.ToString(3) +
-                "\nStage: " + phase + "\nError code: " + code + native +
-                "\nUTC: " + DateTime.UtcNow.ToString("O");
-        }
+            => AppUpdateInstaller.FormatFailureReport(target, phase, error, simulated);
 
         private bool TryWriteUpdateFailureReport(string report)
-        {
-            try
-            {
-                string directory = Path.GetDirectoryName(catalog.PreferencesFile);
-                Directory.CreateDirectory(directory);
-                File.WriteAllText(Path.Combine(directory, "last-update-failure.txt"), report);
-                return true;
-            }
-            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
-            { return false; }
-        }
+            => AppUpdateInstaller.TryWriteFailureReport(Path.GetDirectoryName(catalog.PreferencesFile), report);
     }
 }

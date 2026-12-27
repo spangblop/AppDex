@@ -115,6 +115,8 @@ namespace GameShelf
 
             bool parentExited = false;
             string verifiedStage = null;
+            Version targetVersion = null;
+            string phase = "Verifying update";
             try
             {
                 string approvedVersion = args.Length > 5 && args[args.Length - 1].StartsWith(DowngradeArgument, StringComparison.Ordinal)
@@ -134,25 +136,36 @@ namespace GameShelf
                         !CanInstallVersion(AppUpdates.ExecutableVersion(candidate), approvedVersion) ||
                         !string.Equals(AppUpdates.FileHash(candidate), args[4], StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("The updater couldn't verify the running AppDex or the downloaded executable.");
+                    targetVersion = AppUpdates.ToBuildVersion(AppUpdates.ExecutableVersion(candidate));
                     using (var ready = EventWaitHandle.OpenExisting(ReadyName(id), EventWaitHandleRights.Modify)) ready.Set();
                     if (!parent.WaitForExit(30000)) return true;
                     parentExited = true;
+                    phase = "Waiting for AppDex to close";
                     if (coordinator != null && !coordinator.WaitForExit(10000))
                         throw new IOException("AppDex's tray process did not exit. Fully quit AppDex and try the update again.");
                 }
                 string permission = Path.Combine(directory, Proceed);
-                if (!File.Exists(permission) || File.ReadAllText(permission) != Approval(args[4], approvedVersion)) return true;
+                if (!File.Exists(permission) || File.ReadAllText(permission) != Approval(args[4], approvedVersion))
+                    throw new InvalidDataException("The update was interrupted before installation was approved. Reopen AppDex to try again.");
                 if (!string.Equals(AppUpdates.FileHash(candidate), args[4], StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("The downloaded executable changed before installation.");
-                if (approvedVersion != null) SaveVersionBackup(AppBuild.DataDirectory, target, id);
+                if (approvedVersion != null)
+                {
+                    phase = "Backing up the current version";
+                    SaveVersionBackup(AppBuild.DataDirectory, target, id);
+                    if (targetVersion < new Version(1, 3, 0)) LibraryPreferences.PreserveBeforeDowngrade(AppBuild.DataDirectory);
+                }
+                phase = "Installing and restarting";
                 ReplaceAndRestart(target, candidate, directory, id);
             }
             catch (Exception error)
             {
                 if (parentExited)
                 {
+                    bool saved = TryWriteFailureReport(AppBuild.DataDirectory, FormatFailureReport(targetVersion, phase, error, false));
+                    string reportNote = saved ? "\n\nError details saved to " + Path.Combine(AppBuild.DataDirectory, "last-update-failure.txt") : "";
                     if (IsAccessDenied(error)) CreateAccessDeniedDialog().ShowDialog();
-                    else AppError.ShowDialog("Couldn't finish updating AppDex. " + error.Message, "AppDex update");
+                    else AppError.ShowDialog("Couldn't finish updating AppDex. " + error.Message + reportNote, "AppDex update");
                 }
                 else if (verifiedStage != null)
                 {
@@ -171,10 +184,10 @@ namespace GameShelf
                 build < AppUpdates.BuildVersion && approvedVersion == build.ToString(3);
         }
 
-        private static void SaveVersionBackup(string dataDirectory, string target, string id)
+        internal static void SaveVersionBackup(string dataDirectory, string target, string id)
         {
             string folder = Path.Combine(dataDirectory, "Version backups",
-                DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + id);
+                DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + id.Substring(0, 8));
             Directory.CreateDirectory(folder);
             File.Copy(target, Path.Combine(folder, "AppDex.exe"));
             foreach (string name in new[] { "library.json", "websites.json", "preferences.json", "activity.json", "steam-location.json" })
@@ -182,6 +195,30 @@ namespace GameShelf
                 string path = Path.Combine(dataDirectory, name);
                 if (File.Exists(path)) File.Copy(path, Path.Combine(folder, name));
             }
+            if (LibraryBackup.HasProfileData(dataDirectory))
+                LibraryBackup.Export(dataDirectory, Path.Combine(folder, "Before downgrade.appdexbackup"));
+        }
+
+        internal static string FormatFailureReport(Version target, string phase, Exception error, bool simulated)
+        {
+            string code = simulated ? "SIMULATED_UPDATE_BLOCK" : "0x" + unchecked((uint)error.HResult).ToString("X8");
+            string native = !simulated && error is Win32Exception win32 ? "\nNative error: " + win32.NativeErrorCode : "";
+            return (simulated ? "[DEVELOPER TEST] Simulated update failure" : "Update failure report") +
+                "\nCurrent build: " + AppUpdates.CurrentLabel + "\nTarget build: " + (target?.ToString(3) ?? "Unknown") +
+                "\nStage: " + phase + "\nError code: " + code + native + "\nError type: " + error.GetType().Name +
+                "\nUTC: " + DateTime.UtcNow.ToString("O");
+        }
+
+        internal static bool TryWriteFailureReport(string dataDirectory, string report)
+        {
+            try
+            {
+                Directory.CreateDirectory(dataDirectory);
+                File.WriteAllText(Path.Combine(dataDirectory, "last-update-failure.txt"), report);
+                return true;
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            { return false; }
         }
 
         private static Process OpenTrayCoordinator(string[] args, int argumentCount, int parentId, string target)

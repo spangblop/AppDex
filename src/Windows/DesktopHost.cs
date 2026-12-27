@@ -64,6 +64,8 @@ namespace GameShelf
                     AppError.ShowDialog("Couldn't restore the AppDex backup. " + error.Message, AppBuild.Name);
                     if (!Directory.Exists(AppBuild.DataDirectory)) return;
                 }
+                try { LibraryPreferences.RecoverAfterDowngrade(AppBuild.DataDirectory); }
+                catch (Exception error) { AppError.ShowDialog("Couldn't recover newer settings from before the downgrade. " + error.Message, AppBuild.Name); }
                 var preferences = LibraryPreferences.Load(Path.Combine(AppBuild.DataDirectory, "preferences.json"));
                 if (preferences.ReducedTrayMemory && !AppBuild.IsPreview)
                     ReducedMemoryTray.Run(signal, atSignIn, preferences, AppBuild.DataDirectory);
@@ -251,6 +253,7 @@ namespace GameShelf
                 app.Exit += delegate
                 {
                     timer.Stop();
+                    window.FinishAutomaticBackup();
 #if !APPDEX_MANUAL_DOWNLOAD
                     updateNotices.Close();
 #endif

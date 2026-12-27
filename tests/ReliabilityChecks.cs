@@ -34,6 +34,7 @@ namespace GameShelf
                 }
                 CheckSettings(root);
                 CheckBackups(root);
+                CheckDowngradeRecovery(root);
                 CheckSessions(root);
                 CheckImports(root);
                 CheckCurseForge(root);
@@ -211,19 +212,22 @@ namespace GameShelf
                     return (UniformGrid)((DockPanel)drawer.Content).Children.OfType<ScrollViewer>().Single().Content;
                 }
                 var cards = WhatsNewCards();
-                Verify(cards.Children.Count == 2, "What's New contains the two approved 1.2.7 features");
-                var dropCard = cards.Children.OfType<Border>().Single();
+                Verify(cards.Children.Count == 5, "What's New contains the current 1.3.0 features");
+                var dropCard = cards.Children.OfType<Border>().First();
                 var dropCopy = ((DockPanel)dropCard.Child).Children.OfType<StackPanel>().Single();
-                Verify(dropCopy.Children.OfType<TextBlock>().Any(text => text.Text == "Drag and drop shortcuts"),
+                Verify(dropCopy.Children.OfType<TextBlock>().Any(text => text.Text == "Improved shortcut importing"),
                     "What's New highlights shortcut importing");
                 void OpenCard(string title)
                 {
                     var card = WhatsNewCards().Children.OfType<Button>().Single(button => AutomationProperties.GetName(button) == title);
                     card.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }
-                OpenCard("Epic Games sync fixed");
+                OpenCard("Automatic backups");
+                Verify(((TextBlock)window.FindName("DrawerTitle")).Text == "Backup and restore", "Backup tools are reachable from What's New");
+                windowType.GetMethod("ShowSettings", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(window, new object[] { false, null, false, true });
                 var settings = (UserControl)drawer.Content;
-                Verify(settings.FindName("EpicSyncToggle") is CheckBox, "Epic sync settings are reachable from What's New");
+                Verify(settings.FindName("EpicSyncToggle") is CheckBox, "Epic sync settings are available");
                 var gamesToggle = (CheckBox)settings.FindName("SteamSyncToggle");
                 var playtimeToggle = (CheckBox)settings.FindName("SteamPlaytimeToggle");
                 Verify(gamesToggle.IsChecked == false && playtimeToggle.IsChecked == false && playtimeToggle.Visibility == Visibility.Visible,
@@ -393,6 +397,43 @@ namespace GameShelf
             Expect<InvalidDataException>(() => LibraryBackup.StageRestore(target, invalid));
             Verify(!File.Exists(target + ".pending-restore") && !Directory.GetDirectories(root, "target.restore-*").Any(),
                 "Reject an invalid restore without staging it");
+        }
+
+        private static void CheckDowngradeRecovery(string root)
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(root, "downgrade")).FullName;
+            string file = Path.Combine(folder, "preferences.json");
+            var newer = new LibraryPreferences { Sort = 1, DisableAutomaticBackups = true,
+                LibraryPageLimit = 23, ArtworkBackgroundLayout = BackgroundArtworkLayout.Full };
+            newer.QuickLaunchLook.RecentlyPlayedOnly = true;
+            newer.Save(file);
+            LibraryPreferences.PreserveBeforeDowngrade(folder);
+            new LibraryPreferences { Sort = 2 }.Save(file);
+            LibraryPreferences.RecoverAfterDowngrade(folder);
+            var recovered = LibraryPreferences.Load(file, strict: true);
+            Verify(recovered.Sort == 2 && recovered.LibraryPageSize == 23 && recovered.DisableAutomaticBackups &&
+                recovered.ArtworkBackgroundLayout == BackgroundArtworkLayout.Full && recovered.QuickLaunchLook.RecentlyPlayedOnly,
+                "Recover 1.3 preferences without losing older-build changes");
+            Verify(!File.Exists(Path.Combine(folder, "preferences-before-downgrade.json")), "Consume downgrade preference recovery once");
+#if !APPDEX_MANUAL_DOWNLOAD
+            string executable = Path.Combine(root, "test-app.exe");
+            File.WriteAllText(executable, "test fixture");
+            string artwork = Guid.NewGuid().ToString("N") + ".png";
+            Directory.CreateDirectory(Path.Combine(folder, "Pictures"));
+            File.WriteAllBytes(Path.Combine(folder, "Pictures", artwork), Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7i8AAAAASUVORK5CYII="));
+            AppUpdateInstaller.SaveVersionBackup(folder, executable, Guid.NewGuid().ToString("N"));
+            string backup = Directory.GetFiles(Path.Combine(folder, "Version backups"), "*.appdexbackup", SearchOption.AllDirectories).Single();
+            string restored = Path.Combine(root, "v");
+            LibraryBackup.StageRestore(restored, backup);
+            LibraryBackup.ApplyPending(restored);
+            Verify(LibraryPreferences.Load(Path.Combine(restored, "preferences.json"), strict: true).LibraryPageSize == 23 &&
+                File.Exists(Path.Combine(restored, "Pictures", artwork)),
+                "Version backup contains a restorable full profile");
+            string report = AppUpdateInstaller.FormatFailureReport(new Version(1, 2, 7), "Installing and restarting", new IOException(), false);
+            Verify(AppUpdateInstaller.TryWriteFailureReport(folder, report) && File.ReadAllText(Path.Combine(folder, "last-update-failure.txt")) == report,
+                "Persist update failure details after the window exits");
+#endif
         }
 
         private static void CheckSessions(string root)

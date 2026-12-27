@@ -124,6 +124,36 @@ namespace GameShelf
 
         internal string LoadError { get; private set; }
 
+        internal static void PreserveBeforeDowngrade(string folder)
+        {
+            string file = Path.Combine(folder, "preferences.json");
+            if (File.Exists(file)) Load(file, strict: true).Save(Path.Combine(folder, "preferences-before-downgrade.json"));
+        }
+
+        // Only merge fields that 1.2.x cannot represent. All settings it can edit remain authoritative.
+        internal static void RecoverAfterDowngrade(string folder)
+        {
+            string saved = Path.Combine(folder, "preferences-before-downgrade.json");
+            string file = Path.Combine(folder, "preferences.json");
+            if (!File.Exists(saved) || !File.Exists(file)) return;
+            var previous = Load(saved, strict: true);
+            var current = Load(file, strict: true);
+            current.DisableAutomaticBackups = previous.DisableAutomaticBackups;
+            current.DisableLibraryPagination = previous.DisableLibraryPagination;
+            current.LibraryPageLimit = previous.LibraryPageLimit;
+            current.ArtworkBackgroundLayout = previous.ArtworkBackgroundLayout;
+            current.ArtworkBackgroundPosition = previous.ArtworkBackgroundPosition;
+            current.ArtworkBackgroundAnimation = previous.ArtworkBackgroundAnimation;
+            if (!current.QuickLaunchLook.SelectedGamesOnly)
+            {
+                current.QuickLaunchLook.PinnedGamesOnly = previous.QuickLaunchLook.PinnedGamesOnly;
+                current.QuickLaunchLook.RecentlyPlayedOnly = previous.QuickLaunchLook.RecentlyPlayedOnly;
+                current.QuickLaunchLook.Normalize();
+            }
+            current.Save(file);
+            File.Delete(saved);
+        }
+
         internal static LibraryPreferences Load(string file, bool strict = false)
         {
             try

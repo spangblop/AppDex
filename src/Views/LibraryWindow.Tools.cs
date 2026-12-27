@@ -19,6 +19,7 @@ namespace GameShelf
         private readonly Random dice = new Random();
         private string lastDicePick;
         private bool backupBusy;
+        private Task automaticBackupTask;
         private readonly DispatcherTimer automaticBackupTimer = new DispatcherTimer(DispatcherPriority.ContextIdle) { Interval = TimeSpan.FromSeconds(20) };
         private string automaticBackupError;
         private bool healthCheckBusy;
@@ -33,6 +34,12 @@ namespace GameShelf
         public static bool GetHasMissingExecutable(DependencyObject element) => (bool)element.GetValue(HasMissingExecutableProperty);
         public static void SetHasMissingExecutable(DependencyObject element, bool value) => element.SetValue(HasMissingExecutableProperty, value);
         internal bool HasBackupOperation => backupBusy;
+        internal void FinishAutomaticBackup()
+        {
+            automaticBackupTimer.Stop();
+            try { automaticBackupTask?.GetAwaiter().GetResult(); }
+            catch (Exception error) { automaticBackupError = error.Message; }
+        }
         private string ProfileFolder => Path.GetDirectoryName(catalog.PreferencesFile);
 
         internal void StartAutomaticBackups()
@@ -57,11 +64,12 @@ namespace GameShelf
                 if (!LibraryBackup.AutomaticBackupDue(ProfileFolder, DateTime.UtcNow)) return;
                 FlushPreferences();
                 SaveActivityRequested?.Invoke();
-                await Task.Run(() => LibraryBackup.CreateAutomaticBackup(ProfileFolder, DateTime.UtcNow));
+                automaticBackupTask = Task.Run(() => LibraryBackup.CreateAutomaticBackup(ProfileFolder, DateTime.UtcNow));
+                await automaticBackupTask;
                 automaticBackupError = null;
             }
             catch (Exception error) { automaticBackupError = error.Message; }
-            finally { backupBusy = false; }
+            finally { backupBusy = false; automaticBackupTask = null; }
         }
 
         private string AutomaticBackupStatus()
@@ -312,6 +320,16 @@ namespace GameShelf
                 }
                 catch (Exception error) { AppError.Write(status, "Couldn't open the backup folder. " + error.Message); }
             });
+            var openVersionBackups = ToolButton("Open version backups", () =>
+            {
+                try
+                {
+                    string folder = Path.Combine(ProfileFolder, "Version backups");
+                    Directory.CreateDirectory(folder);
+                    using (Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true })) { }
+                }
+                catch (Exception error) { AppError.Write(status, "Couldn't open version backups. " + error.Message); }
+            });
             var export = ToolButton("Export backup");
             var restore = ToolButton("Restore backup");
             string loadError = catalog.LoadError ?? preferences.LoadError;
@@ -348,7 +366,8 @@ namespace GameShelf
             };
             ShowPanel("Backup and restore", new StackPanel { Children = {
                 ToolsNote("Export your apps, artwork, settings, hotkeys, and playtime to an AppDex backup."),
-                automatic, ToolsNote("Keeps the seven most recent daily backups."), ToolsNote(AutomaticBackupStatus()), openAutomatic,
+                automatic, ToolsNote("Keeps the seven most recent daily backups."), ToolsNote(AutomaticBackupStatus()),
+                new WrapPanel { Children = { openAutomatic, openVersionBackups } },
                 new WrapPanel { Children = { export, restore } }, status
             } });
         }

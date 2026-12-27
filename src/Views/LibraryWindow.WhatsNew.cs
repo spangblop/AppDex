@@ -65,8 +65,8 @@ namespace GameShelf
         {
             switch (feature)
             {
-                case WhatsNewFeature.EpicSync:
-                    return () => ShowSettings(focusEpicSync: true);
+                case WhatsNewFeature.Backups:
+                    return OpenBackupPanel;
                 default:
                     return null;
             }
@@ -132,12 +132,25 @@ namespace GameShelf
                     drop.SetResourceReference(BackgroundProperty, "AppControl");
                     preview.Children.Add(drop);
                     break;
-                case WhatsNewFeature.EpicSync:
-                    preview.Children.Add(Label("Library sync", 15));
-                    var sync = new CheckBox { Content = "Sync Epic Games", IsChecked = true,
-                        Style = (Style)FindResource("SettingSwitch"), Focusable = false };
-                    preview.Children.Add(sync);
-                    preview.Children.Add(Label("✓  Library up to date", 14, true));
+                case WhatsNewFeature.QuickLaunch:
+                    preview.Children.Add(Label("Quick Launch", 18, true));
+                    preview.Children.Add(Label("Pinned games", 15));
+                    preview.Children.Add(Label("Recently played", 15));
+                    break;
+                case WhatsNewFeature.Artwork:
+                    preview.Children.Add(Label("Cover artwork", 18, true));
+                    preview.Children.Add(Label("Search Steam artwork", 15));
+                    preview.Children.Add(Label("Customize background", 15));
+                    break;
+                case WhatsNewFeature.Library:
+                    preview.Children.Add(Label("Library", 18, true));
+                    preview.Children.Add(Label("Undo removal", 15));
+                    preview.Children.Add(Label("‹   Page 1 of 2   ›", 15));
+                    break;
+                case WhatsNewFeature.Backups:
+                    preview.Children.Add(Label("Backup and restore", 18, true));
+                    preview.Children.Add(Label("✓  Daily backups", 15));
+                    preview.Children.Add(Label("Restore backup", 15));
                     break;
             }
             return new Viewbox { Stretch = Stretch.Uniform, Child = preview, IsHitTestVisible = false };

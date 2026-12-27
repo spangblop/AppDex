@@ -22,6 +22,8 @@ namespace GameShelf
         private const string AutomaticExtension = ".appdexbackup";
         private const int AutomaticRetention = 7;
 
+        internal static bool HasProfileData(string folder) => ProfileFiles.Any(name => File.Exists(Path.Combine(folder, name)));
+
         internal static string AutomaticFolder(string profileFolder) =>
             Path.GetFullPath(profileFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + " Automatic backups";
 
@@ -74,7 +76,7 @@ namespace GameShelf
 
         internal static void Export(string folder, string file)
         {
-            string staging = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file)), ".backup-" + Guid.NewGuid().ToString("N") + ".tmp");
+            string staging = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file)), ".backup-" + Path.GetRandomFileName());
             try
             {
                 var catalog = new GameCatalog(folder);
