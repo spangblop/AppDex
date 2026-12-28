@@ -409,9 +409,23 @@ namespace GameShelf
             startup = registration;
             bool registered = startup.IsRegistered();
             var current = registered ? (preferences.StartupInTray ? StartupMode.LaunchInTray : StartupMode.LaunchApp) : StartupMode.None;
-            // Reflect the current Windows registration. Creating a startup shortcut requires an explicit selection.
-            SaveStartupChoice(current);
+            RefreshStartupPicker(current);
             StartupPicker.IsEnabled = true;
+            // Use the original first-run default without recreating a startup shortcut a user has disabled or removed.
+            if (!registered && !preferences.StartupChoice.HasValue && !AppBuild.IsPreview && preferences.LoadError == null)
+            {
+                try
+                {
+                    startup.SetRegistered(true);
+                    current = StartupMode.LaunchApp;
+                }
+                catch (Exception error)
+                {
+                    StartupPicker.ToolTip = AppError.Message("Couldn't set startup mode. " + error.Message);
+                    return;
+                }
+            }
+            SaveStartupChoice(current);
         }
 
         private void SaveStartupChoice(StartupMode selection)

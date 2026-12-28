@@ -156,8 +156,15 @@ namespace GameShelf
                 var initializeStartup = windowType.GetMethod("InitializeStartupPicker", BindingFlags.Instance | BindingFlags.NonPublic);
                 var startupPicker = (ComboBox)window.FindName("StartupPicker");
                 initializeStartup.Invoke(window, new[] { registration });
+                Verify(startupPicker.SelectedIndex == (int)StartupMode.LaunchApp && File.Exists(startupLink),
+                    "Fresh profiles default to Launch app at Windows sign-in");
+                initializeStartup.Invoke(window, new[] { registration });
+                Verify(startupPicker.SelectedIndex == (int)StartupMode.LaunchApp && File.Exists(startupLink),
+                    "Existing Launch app startup mode is preserved");
+                startupPicker.SelectedIndex = (int)StartupMode.None;
+                initializeStartup.Invoke(window, new[] { registration });
                 Verify(startupPicker.SelectedIndex == (int)StartupMode.None && !File.Exists(startupLink),
-                    "Fresh profiles require an explicit choice to launch at Windows sign-in");
+                    "An existing disabled startup choice remains disabled");
 
                 startupPicker.SelectedIndex = (int)StartupMode.LaunchInTray;
                 Verify(File.Exists(startupLink), "Users can opt in to launch in the tray at Windows sign-in");
