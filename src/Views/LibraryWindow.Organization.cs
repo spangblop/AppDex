@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -54,6 +55,7 @@ namespace GameShelf
         private Button artworkHoverTile;
         private Game idleArtworkGame;
         private ImageSource customCornerArtwork;
+        private int backgroundArtworkRequest;
         private bool pinnedRailCompact, expandPinsInNarrowWindow;
 
         private AppGroup ActiveGroup { get { return preferences.Groups.FirstOrDefault(g => g.Id == activeGroupId); } }
@@ -169,8 +171,7 @@ namespace GameShelf
                 QueueMissingSteamArtwork(game);
                 if (CanShowAutomaticArtwork && ReferenceEquals(artworkHoverTile?.DataContext, game))
                 {
-                    var look = preferences.Appearance;
-                    HoverBackdrop.ShowArtwork(game.Artwork, look.Motion, look.ArtworkOpacity);
+                    ShowGameBackgroundArtwork(game);
                 }
                 else if (ReferenceEquals(idleArtworkGame, game) && !idleArtworkTimer.IsEnabled && CanShowIdleArtwork)
                     ShowIdleArtwork(null, EventArgs.Empty);
@@ -201,7 +202,7 @@ namespace GameShelf
                 game.ApplyMissingSteamArtwork(image);
                 RememberArtwork(image);
                 if (CanShowAutomaticArtwork && ReferenceEquals(artworkHoverTile?.DataContext, game))
-                    HoverBackdrop.ShowArtwork(game.Artwork, preferences.Appearance.Motion, preferences.Appearance.ArtworkOpacity);
+                    ShowGameBackgroundArtwork(game);
                 else if (ReferenceEquals(idleArtworkGame, game) && !idleArtworkTimer.IsEnabled && CanShowIdleArtwork)
                     ShowIdleArtwork(null, EventArgs.Empty);
             }
@@ -615,12 +616,24 @@ namespace GameShelf
             if (ReferenceEquals(artworkHoverTile, tile)) return;
             CancelIdleArtwork();
             artworkHoverTile = tile;
+            ShowGameBackgroundArtwork(game);
+        }
+
+        private async void ShowGameBackgroundArtwork(Game game, bool idle = false)
+        {
+            int request = ++backgroundArtworkRequest;
+            ImageSource artwork = null;
+            if (catalog.HasBackgroundArtwork(game.Id))
+                artwork = await Task.Run(() => catalog.ReadBackgroundArtwork(game.Id));
+            if (request != backgroundArtworkRequest || libraryClosed || !CanShowAutomaticArtwork ||
+                (idle ? !CanShowIdleArtwork || !ReferenceEquals(idleArtworkGame, game) : !ReferenceEquals(artworkHoverTile?.DataContext, game))) return;
             var look = preferences.Appearance;
-            HoverBackdrop.ShowArtwork(game.Artwork, look.Motion, look.ArtworkOpacity);
+            HoverBackdrop.ShowArtwork(artwork ?? game.Artwork, look.Motion, look.ArtworkOpacity, idle);
         }
 
         private void EndArtworkHover()
         {
+            ++backgroundArtworkRequest;
             artworkGapTimer.Stop();
             artworkHoverTile = null;
             CancelIdleArtwork();
@@ -630,6 +643,7 @@ namespace GameShelf
 
         private void ClearArtworkHover()
         {
+            ++backgroundArtworkRequest;
             artworkGapTimer.Stop();
             artworkHoverTile = null;
             CancelIdleArtwork();
@@ -667,8 +681,7 @@ namespace GameShelf
                 idleArtworkGame = null;
                 return;
             }
-            var look = preferences.Appearance;
-            HoverBackdrop.ShowArtwork(idleArtworkGame.Artwork, look.Motion, look.ArtworkOpacity, idle: true);
+            ShowGameBackgroundArtwork(idleArtworkGame, idle: true);
         }
 
         private void AddGroupTile(AppGroup group, Dictionary<string, Game> all)

@@ -193,6 +193,26 @@ namespace GameShelf
 
         private string PicturePath(string name) { return Path.Combine(directory, "Pictures", name); }
 
+        // Stable filenames keep the per-game background independent of cover artwork and compatible with existing backups.
+        private string BackgroundArtworkPath(string id)
+        {
+            using (var hash = System.Security.Cryptography.SHA256.Create())
+            {
+                byte[] bytes = hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes("AppDex background artwork:" + id));
+                return PicturePath(BitConverter.ToString(bytes, 0, 16).Replace("-", "").ToLowerInvariant() + ".png");
+            }
+        }
+
+        internal bool HasBackgroundArtwork(string id) => id != null && File.Exists(BackgroundArtworkPath(id));
+
+        internal ImageSource ReadBackgroundArtwork(string id)
+        {
+            if (id == null) return null;
+            try { return ReadSizedPicture(BackgroundArtworkPath(id), 1920); }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException ||
+                error is NotSupportedException || error is FileFormatException) { return null; }
+        }
+
         private Func<int, ImageSource> PictureLoader(string name)
         {
             if (name == null) return null;
@@ -259,7 +279,9 @@ namespace GameShelf
             return image;
         }
 
-        public Game Save(GameSettings input, BitmapSource newPicture)
+        public Game Save(GameSettings input, BitmapSource newPicture) => SaveWithBackgroundArtwork(input, newPicture, null, false);
+
+        internal Game SaveWithBackgroundArtwork(GameSettings input, BitmapSource newPicture, BitmapSource background, bool changeBackground)
         {
             if (LoadError != null) throw new InvalidOperationException(LoadError);
             var draft = input.Copy();
@@ -321,6 +343,9 @@ namespace GameShelf
             // Only saved picture names are retained. Newly chosen files are imported before the catalog is committed.
             draft.Picture = draft.Picture == oldPicture ? oldPicture : null;
             string imported = null;
+            string backgroundPath = changeBackground ? BackgroundArtworkPath(draft.Id) : null;
+            string backgroundStage = null, previousBackground = null;
+            bool backgroundChanged = false;
             Directory.CreateDirectory(directory);
             var source = website ? websites : saved;
             var entries = source.Where(s => s.Id != draft.Id).ToList();
@@ -338,13 +363,42 @@ namespace GameShelf
                     using (var output = new FileStream(imported, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     { encoder.Save(output); output.Flush(true); }
                 }
+                if (changeBackground)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(backgroundPath));
+                    if (File.Exists(backgroundPath)) previousBackground = backgroundPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    if (background != null)
+                    {
+                        backgroundStage = backgroundPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                        var encoder = new PngBitmapEncoder();
+                        encoder.Frames.Add(BitmapFrame.Create(background));
+                        using (var output = new FileStream(backgroundStage, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                        { encoder.Save(output); output.Flush(true); }
+                        if (previousBackground != null) File.Replace(backgroundStage, backgroundPath, previousBackground);
+                        else File.Move(backgroundStage, backgroundPath);
+                        backgroundChanged = true;
+                    }
+                    else if (previousBackground != null)
+                    {
+                        File.Move(backgroundPath, previousBackground);
+                        backgroundChanged = true;
+                    }
+                }
                 WriteEntries(entries, website);
             }
             catch
             {
                 if (imported != null) DiscardFile(imported);
+                if (backgroundChanged)
+                {
+                    if (previousBackground == null) DiscardFile(backgroundPath);
+                    else if (File.Exists(backgroundPath)) File.Replace(previousBackground, backgroundPath, null);
+                    else File.Move(previousBackground, backgroundPath);
+                }
                 throw;
             }
+            finally { if (backgroundStage != null) DiscardFile(backgroundStage); }
+            if (previousBackground != null) DiscardFile(previousBackground);
             game.Apply(draft, PictureLoader(draft.Picture));
             if (existing == null) Games.Add(game);
             DiscardUnusedPicture(oldPicture);
@@ -716,7 +770,11 @@ namespace GameShelf
                     SteamAppId = game.SteamId, EpicUri = game.Settings.EpicUri });
             WriteEntries(entries, game.IsWebsite);
             Games.Remove(game);
-            if (!keepArtwork) DiscardUnusedPicture(game.Settings.Picture);
+            if (!keepArtwork)
+            {
+                DiscardUnusedPicture(game.Settings.Picture);
+                DiscardFile(BackgroundArtworkPath(game.Id));
+            }
             return removal;
         }
 
@@ -740,6 +798,7 @@ namespace GameShelf
             if (removal.Finished) return;
             removal.Finished = true;
             DiscardUnusedPicture(removal.Settings.Picture);
+            if (!Games.Any(game => game.Id == removal.App.Id)) DiscardFile(BackgroundArtworkPath(removal.App.Id));
         }
 
         private void DiscardUnusedPicture(string picture)

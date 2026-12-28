@@ -20,6 +20,9 @@ namespace GameShelf
         private readonly Game editedApp;
         private readonly GameSettings draft;
         private BitmapSource newPicture;
+        private BitmapSource newBackgroundPicture;
+        private bool backgroundPictureChanged, backgroundLoading;
+        private int backgroundPictureRequest;
         private readonly uint steamId;
         private readonly bool website;
         private int pictureRequest;
@@ -77,7 +80,7 @@ namespace GameShelf
             PlayStatsFields.DataContext = game;
             PlayStatsFields.Visibility = game == null ? Visibility.Collapsed : Visibility.Visible;
             steamId = game == null ? 0 : game.SteamId;
-            SteamPicture.Visibility = steamId != 0 ? Visibility.Visible : Visibility.Collapsed;
+            SetBackgroundPicture(game == null ? null : catalog.ReadBackgroundArtwork(game.Id));
             SteamPlaytimeFields.Visibility = steamId != 0 && !AppBuild.IsPreview ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -361,29 +364,44 @@ namespace GameShelf
             finally { if (request == pictureRequest) SaveButton.IsEnabled = true; }
         }
 
-        private async void UpdateSteamPicture(object sender, RoutedEventArgs e)
+        private void SetBackgroundPicture(ImageSource artwork)
         {
-            int request = ++pictureRequest;
-            SteamPicture.IsEnabled = false;
-            SaveButton.IsEnabled = false;
+            if (artwork == null)
+                BackgroundPicturePreview.SetBinding(ArtworkBorder.ArtworkProperty, new System.Windows.Data.Binding(nameof(ArtworkBorder.Artwork)) { Source = PicturePreview });
+            else BackgroundPicturePreview.Artwork = artwork;
+            ResetBackgroundPicture.IsEnabled = artwork != null;
+        }
+
+        private async void BrowseBackgroundPicture(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFileDialog { Title = "Choose background artwork",
+                Filter = "Pictures (*.png, *.jpg, *.jpeg, *.bmp, *.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
+            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+            int request = ++backgroundPictureRequest;
+            backgroundLoading = true;
             try
             {
-                var image = await SteamLibrary.RefreshArtwork(steamId);
-                if (!IsLoaded || request != pictureRequest) return;
-                newPicture = image;
-                SetPicture(image);
-                ResetPicture.IsEnabled = true;
+                var image = await Task.Run(() => GameCatalog.ReadSizedPicture(dialog.FileName, 1920));
+                if (!IsLoaded || request != backgroundPictureRequest) return;
+                newBackgroundPicture = image;
+                backgroundPictureChanged = true;
+                SetBackgroundPicture(image);
                 ErrorText.Visibility = Visibility.Collapsed;
             }
             catch (Exception error)
             {
-                if (IsLoaded && request == pictureRequest) ShowError(error.Message);
+                if (IsLoaded && request == backgroundPictureRequest) ShowError("Couldn't open the background artwork. " + error.Message);
             }
-            finally
-            {
-                SteamPicture.IsEnabled = true;
-                if (request == pictureRequest) SaveButton.IsEnabled = true;
-            }
+            finally { if (request == backgroundPictureRequest) backgroundLoading = false; }
+        }
+
+        private void UseAppPictureBackground(object sender, RoutedEventArgs e)
+        {
+            ++backgroundPictureRequest;
+            backgroundLoading = false;
+            newBackgroundPicture = null;
+            backgroundPictureChanged = true;
+            SetBackgroundPicture(null);
         }
 
         private void OpenArtworkSearch(object sender, RoutedEventArgs e)
@@ -636,6 +654,7 @@ namespace GameShelf
 
         private void OnSave(object sender, RoutedEventArgs e)
         {
+            if (backgroundLoading) { ShowError("Wait for the background artwork to finish loading."); return; }
             draft.Name = GameName.Text;
             draft.Aliases = SearchAliases.Text;
             draft.Executable = Executable.Text;
@@ -647,7 +666,7 @@ namespace GameShelf
                 string shortcutError = ValidateShortcuts != null ? ValidateShortcuts(editedApp, draft) :
                     ValidateShortcut?.Invoke(editedApp, draft.ShortcutModifiers, draft.ShortcutKey);
                 if (shortcutError != null) { ShowError(shortcutError); return; }
-                Result = catalog.Save(draft, newPicture);
+                Result = catalog.SaveWithBackgroundArtwork(draft, newPicture, newBackgroundPicture, backgroundPictureChanged);
                 if (Completed != null) Completed();
             }
             catch (Exception error) { ShowError(error.Message); }

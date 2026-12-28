@@ -34,6 +34,7 @@ namespace GameShelf
                 }
                 CheckSettings(root);
                 CheckBackups(root);
+                CheckGameBackgroundArtwork(root);
                 CheckDowngradeRecovery(root);
                 CheckSessions(root);
                 CheckImports(root);
@@ -434,6 +435,35 @@ namespace GameShelf
             Verify(AppUpdateInstaller.TryWriteFailureReport(folder, report) && File.ReadAllText(Path.Combine(folder, "last-update-failure.txt")) == report,
                 "Persist update failure details after the window exits");
 #endif
+        }
+
+        private static void CheckGameBackgroundArtwork(string root)
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(root, "art")).FullName;
+            string executable = Path.Combine(folder, "fixture.exe");
+            File.WriteAllText(executable, "test fixture");
+            var catalog = new GameCatalog(folder);
+            System.Windows.Media.Imaging.BitmapSource Image(int width) => System.Windows.Media.Imaging.BitmapSource.Create(
+                width, 8, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, new byte[width * 8 * 4], width * 4);
+            var game = catalog.SaveWithBackgroundArtwork(new GameSettings { Name = "Artwork fixture", Executable = executable }, Image(16), Image(32), true);
+            Verify(((System.Windows.Media.Imaging.BitmapSource)game.Artwork).PixelWidth == 16 &&
+                ((System.Windows.Media.Imaging.BitmapSource)catalog.ReadBackgroundArtwork(game.Id)).PixelWidth == 32,
+                "Save separate cover and background artwork");
+            game = catalog.Save(game.Settings.Copy(), Image(24));
+            Verify(((System.Windows.Media.Imaging.BitmapSource)game.Artwork).PixelWidth == 24 && catalog.HasBackgroundArtwork(game.Id),
+                "Updating the cover doesn't replace custom background artwork");
+            string backup = Path.Combine(root, "art.appdexbackup");
+            LibraryBackup.Export(folder, backup);
+            string restored = Path.Combine(root, "ar");
+            LibraryBackup.StageRestore(restored, backup);
+            LibraryBackup.ApplyPending(restored);
+            Verify(new GameCatalog(restored).HasBackgroundArtwork(game.Id), "Per-game background artwork survives backup and restore");
+            var removal = catalog.RemoveForUndo(game);
+            catalog.RestoreRemoval(removal);
+            Verify(catalog.HasBackgroundArtwork(game.Id), "Undo removal retains background artwork");
+            catalog.SaveWithBackgroundArtwork(game.Settings.Copy(), null, null, true);
+            Verify(!catalog.HasBackgroundArtwork(game.Id) && ((System.Windows.Media.Imaging.BitmapSource)game.Artwork).PixelWidth == 24,
+                "Reset background to app picture without changing cover artwork");
         }
 
         private static void CheckSessions(string root)

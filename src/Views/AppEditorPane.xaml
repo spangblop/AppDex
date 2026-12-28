@@ -80,9 +80,19 @@
             <WrapPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
               <Button Content="Choose picture…" Click="BrowsePicture" Style="{StaticResource ActionButton}" Margin="0,2,6,2"/>
               <Button x:Name="ResetPicture" Content="Use default" Click="UseDefaultPicture" Style="{StaticResource ActionButton}" Margin="0,2,0,2"/>
-              <Button x:Name="SteamPicture" Content="Update from Steam" Click="UpdateSteamPicture" Style="{StaticResource ActionButton}"
-                  Margin="0,3,0,0" Visibility="Collapsed"/>
             </WrapPanel>
+          </Grid>
+          <Label Content="Background artwork" Style="{StaticResource FieldLabel}" Margin="0,12,0,0"/>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <local:ArtworkBorder x:Name="BackgroundPicturePreview" Height="68" CornerRadius="6" BorderBrush="#546057" BorderThickness="1"/>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
+              <WrapPanel>
+                <Button Content="Choose background…" Click="BrowseBackgroundPicture" Style="{StaticResource ActionButton}" Margin="0,2,6,2"/>
+                <Button x:Name="ResetBackgroundPicture" Content="Use app picture" Click="UseAppPictureBackground" Style="{StaticResource ActionButton}" Margin="0,2,0,2"/>
+              </WrapPanel>
+              <TextBlock Text="Used when this app's artwork fades into the library background." Foreground="{DynamicResource AppMuted}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="12"/>
+            </StackPanel>
           </Grid>
           <Expander x:Name="ArtworkSearch" Header="Search cover artwork" Expanded="OpenArtworkSearch" Margin="0,10,0,0" Foreground="{DynamicResource AppText}">
             <StackPanel Margin="0,7,0,0">

@@ -409,12 +409,6 @@ namespace GameShelf
             return null;
         }
 
-        internal static async Task<BitmapSource> RefreshArtwork(uint id)
-        {
-            return await DownloadArtwork(id, 1280).ConfigureAwait(false) ?? Artwork(Locate(), id) as BitmapSource ??
-                throw new IOException("Steam artwork is unavailable for this app.");
-        }
-
         [DataContract]
         internal sealed class ArtworkTitle
         {
