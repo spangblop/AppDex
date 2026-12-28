@@ -220,11 +220,11 @@ namespace GameShelf
                     return (UniformGrid)((DockPanel)drawer.Content).Children.OfType<ScrollViewer>().Single().Content;
                 }
                 var cards = WhatsNewCards();
-                Verify(cards.Children.Count == 5, "What's New contains the current 1.3.0 features");
-                var dropCard = cards.Children.OfType<Border>().First();
-                var dropCopy = ((DockPanel)dropCard.Child).Children.OfType<StackPanel>().Single();
-                Verify(dropCopy.Children.OfType<TextBlock>().Any(text => text.Text == "Improved shortcut importing"),
-                    "What's New highlights shortcut importing");
+                Verify(cards.Children.Count == 3 && cards.Children.OfType<Button>().Select(AutomationProperties.GetName)
+                    .SequenceEqual(new[] { "Automatic backups", "Improved shortcuts", "Custom background artwork" }),
+                    "What's New contains only the three approved features");
+                Verify(cards.Children.OfType<Button>().All(button => ((DockPanel)button.Content).Children.OfType<Border>()
+                    .Single().Child is Image preview && preview.Source != null), "Every What's New feature has a screenshot");
                 void OpenCard(string title)
                 {
                     var card = WhatsNewCards().Children.OfType<Button>().Single(button => AutomationProperties.GetName(button) == title);
@@ -232,6 +232,13 @@ namespace GameShelf
                 }
                 OpenCard("Automatic backups");
                 Verify(((TextBlock)window.FindName("DrawerTitle")).Text == "Backup and restore", "Backup tools are reachable from What's New");
+                OpenCard("Custom background artwork");
+                var artworkSettings = (UserControl)drawer.Content;
+                Verify(WaitForDispatcher(() => ((FrameworkElement)artworkSettings.FindName("ArtworkSettingsPanel")).Visibility == Visibility.Visible),
+                    "Background customization can be opened from What's New");
+                OpenCard("Improved shortcuts");
+                Verify(!(bool)windowType.GetField("panelOpen", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window),
+                    "Shortcut feature closes the panel for drag-and-drop importing");
                 windowType.GetMethod("ShowSettings", BindingFlags.Instance | BindingFlags.NonPublic)
                     .Invoke(window, new object[] { false, null, false, true });
                 var settings = (UserControl)drawer.Content;
@@ -371,6 +378,16 @@ namespace GameShelf
             }
             writer.Flush();
             Verify(LibraryPreferences.Load(path, strict: true).Sort == 1, "Keep the last of 200 updates");
+            prefs.Sort = 3;
+            prefs.Save(path);
+            Verify(LibraryPreferences.Load(path, strict: true).Sort == 3, "Last played sort persists in preferences");
+            prefs.Sort = 4;
+            prefs.AlphabeticalSortDescending = true;
+            prefs.Save(path);
+            var alphabetical = LibraryPreferences.Load(path, strict: true);
+            Verify(alphabetical.Sort == 4 && alphabetical.AlphabeticalSortDescending, "Alphabetical sorting and reverse direction persist");
+            using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("{\"items\":[{\"id\":620,\"name\":\"Portal 2\"}]}")))
+                Verify(SteamLibrary.ReadArtworkSearch(stream).Single().ToString() == "Portal 2", "Artwork search displays the matching game title");
         }
 
         private static void CheckBackups(string root)

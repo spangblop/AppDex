@@ -198,9 +198,12 @@ namespace GameShelf
             var cancel = ToolButton("Cancel", back);
             var keepData = ToolButton("Delete AppDex");
             var removeData = ToolButton("Delete AppDex and its data");
-            removeData.SetResourceReference(BackgroundProperty, "AppDanger");
-            removeData.SetResourceReference(BorderBrushProperty, "AppDanger");
-            removeData.Foreground = System.Windows.Media.Brushes.Black;
+            foreach (var button in new[] { keepData, removeData })
+            {
+                button.SetResourceReference(BackgroundProperty, "AppDanger");
+                button.SetResourceReference(BorderBrushProperty, "AppDanger");
+                button.Foreground = System.Windows.Media.Brushes.Black;
+            }
             void Remove(bool deleteData)
             {
                 if (HasBackupOperation || HasFeedbackSubmission) { status.Text = "Wait for the current operation to finish."; return; }

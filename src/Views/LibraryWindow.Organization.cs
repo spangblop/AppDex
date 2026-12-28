@@ -327,8 +327,24 @@ namespace GameShelf
             else
             {
                 var matches = matching.Count == all.Count ? Games : Games.Where(game => matching.Contains(game.Id));
-                var sorted = preferences.Sort == 1 ? matches.OrderByDescending(game => game.PlayTicks).ThenByDescending(game => game.Launches)
-                    : matches.OrderByDescending(game => game.Launches).ThenByDescending(game => game.PlayTicks);
+                IOrderedEnumerable<Game> sorted;
+                switch (preferences.Sort)
+                {
+                    case 4:
+                        sorted = preferences.AlphabeticalSortDescending
+                            ? matches.OrderByDescending(game => game.Name, StringComparer.CurrentCultureIgnoreCase)
+                            : matches.OrderBy(game => game.Name, StringComparer.CurrentCultureIgnoreCase);
+                        break;
+                    case 3:
+                        sorted = matches.OrderByDescending(game => game.LastPlayedTicks).ThenBy(game => game.Name, StringComparer.CurrentCultureIgnoreCase);
+                        break;
+                    case 1:
+                        sorted = matches.OrderByDescending(game => game.PlayTicks).ThenByDescending(game => game.Launches);
+                        break;
+                    default:
+                        sorted = matches.OrderByDescending(game => game.Launches).ThenByDescending(game => game.PlayTicks);
+                        break;
+                }
                 ordered.AddRange(sorted.Select(game => game.Id));
             }
             bool hasEasterEgg = preferences.EasterEgg == EasterEggState.Armed || fadingEasterEggTile != null;

@@ -113,6 +113,14 @@ namespace GameShelf
             EpicSyncToggle.Focus();
         }
 
+        internal void FocusBackgroundArtwork()
+        {
+            SettingsTabs.SelectedIndex = 0;
+            if (ArtworkSettingsPanel.Visibility != Visibility.Visible) ToggleArtworkSettings(null, null);
+            ArtworkSettingsPanel.BringIntoView();
+            ArtworkSettingsButton.Focus();
+        }
+
         private void OpenShortcutManager(object sender, RoutedEventArgs e)
         {
             editor.Commit();

@@ -142,6 +142,7 @@
     <Resource Include="Assets\ModProviders\Thunderstore-setup-error.jpg" />
     <Resource Include="Assets\secret_mask.png" />
     <Resource Include="Assets\CreditsCat.png" />
+    <Resource Include="Assets\WhatsNew\1.3.0-*.png" />
     <SoundEffect Include="Assets\Sounds\drop.wav;Assets\Sounds\launch.wav;Assets\Sounds\laser.wav;Assets\Sounds\notice.wav;Assets\Sounds\morphoflash.wav;Assets\Sounds\vanish.wav" />
     <EmbeddedResource Include="Assets\Sounds\*.wav" Exclude="@(SoundEffect)">
       <LogicalName>AppDex.Sounds.%(Filename)%(Extension)</LogicalName>

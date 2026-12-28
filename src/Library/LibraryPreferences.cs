@@ -27,6 +27,7 @@ namespace GameShelf
     internal sealed class LibraryPreferences
     {
         [DataMember] public int Sort = 1;
+        [DataMember(EmitDefaultValue = false)] public bool AlphabeticalSortDescending;
         [DataMember] public int Source;
         [DataMember(EmitDefaultValue = false)] public int Style;
         [DataMember] public AppearanceOptions Appearance = AppAppearance.Defaults();
@@ -141,6 +142,7 @@ namespace GameShelf
             current.DisableAutomaticBackups = previous.DisableAutomaticBackups;
             current.DisableLibraryPagination = previous.DisableLibraryPagination;
             current.LibraryPageLimit = previous.LibraryPageLimit;
+            current.AlphabeticalSortDescending = previous.AlphabeticalSortDescending;
             current.ArtworkBackgroundLayout = previous.ArtworkBackgroundLayout;
             current.ArtworkBackgroundPosition = previous.ArtworkBackgroundPosition;
             current.ArtworkBackgroundAnimation = previous.ArtworkBackgroundAnimation;
@@ -167,7 +169,7 @@ namespace GameShelf
                         if (prefs.Groups.Any(group => group == null || string.IsNullOrEmpty(group.Id) ||
                             !groupIds.Add(group.Id) || group.Name == null || group.Apps == null))
                             throw new InvalidDataException("Invalid or duplicate app group.");
-                        prefs.Sort = Math.Max(0, Math.Min(2, prefs.Sort));
+                        prefs.Sort = Math.Max(0, Math.Min(4, prefs.Sort));
                         prefs.Source = Math.Max(0, Math.Min(4, prefs.Source));
                         if (prefs.StartupChoice.HasValue && !Enum.IsDefined(typeof(StartupMode), prefs.StartupChoice.Value))
                             prefs.StartupChoice = null;

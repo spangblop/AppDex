@@ -924,11 +924,15 @@
               </DockPanel>
             </Border>
             <ComboBox x:Name="SortPicker" Height="34" MinWidth="141" Margin="0,0,7,5" AutomationProperties.Name="Sort apps">
-              <ComboBoxItem Content="Highest launch count"/><ComboBoxItem Content="Highest play time"/><ComboBoxItem Content="Custom order"/>
+              <ComboBoxItem Content="Highest launch count"/><ComboBoxItem Content="Highest play time"/><ComboBoxItem Content="Custom order"/><ComboBoxItem Content="Last played"/>
+              <ComboBoxItem x:Name="AlphabeticalSortItem" Content="A to Z"/>
             </ComboBox>
             <Button x:Name="PreviewSortButton" Content="Highest launch count" Height="34" Margin="0,0,7,5"
                 MinWidth="{Binding MinWidth, ElementName=SortPicker}" HorizontalContentAlignment="Left" FontSize="13"
                 Style="{StaticResource DropdownMenuButton}" Visibility="Collapsed" AutomationProperties.Name="Sort apps" Click="PreviewPickerClick"/>
+            <Button x:Name="ReverseAlphabeticalSortButton" Content="⇅" Height="34" Width="34" Margin="0,0,7,5" Padding="0"
+                FontSize="18" Style="{StaticResource ActionButton}" Visibility="Collapsed" AutomationProperties.Name="Reverse alphabetical order"
+                Click="ReverseAlphabeticalSort"/>
             <ComboBox x:Name="SourcePicker" Height="34" MinWidth="99" Margin="0,0,7,5" AutomationProperties.Name="Launch source">
               <ComboBoxItem Content="All sources"/><ComboBoxItem Content="Steam"/><ComboBoxItem Content="Windows"/><ComboBoxItem Content="Epic Games"/><ComboBoxItem Content="Web"/>
             </ComboBox>

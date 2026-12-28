@@ -414,6 +414,7 @@ namespace GameShelf
         {
             [DataMember(Name = "id")] public uint AppId { get; set; }
             [DataMember(Name = "name")] public string Name { get; set; }
+            public override string ToString() => Name ?? string.Empty;
         }
 
         [DataContract]

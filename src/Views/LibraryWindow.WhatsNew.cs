@@ -32,15 +32,10 @@ namespace GameShelf
 
         private void OpenWhatsNew()
         {
-            var features = new UniformGrid { Columns = Math.Min(2, WhatsNew.Features.Length) };
+            var features = new UniformGrid { Columns = 1 };
             foreach (var feature in WhatsNew.Features)
-                features.Children.Add(WhatsNewCard(feature.Feature, feature.Preview, feature.Heading,
-                    feature.Description, WhatsNewAction(feature.Feature)));
-            features.SizeChanged += delegate
-            {
-                int columns = features.ActualWidth >= 560 ? Math.Min(2, WhatsNew.Features.Length) : 1;
-                if (features.Columns != columns) features.Columns = columns;
-            };
+                features.Children.Add(WhatsNewCard(feature.Preview, feature.Heading,
+                    feature.Description, feature.ActionLabel, WhatsNewAction(feature.Feature)));
 
             var done = SmallButton("Got it");
             done.HorizontalAlignment = HorizontalAlignment.Right;
@@ -67,20 +62,27 @@ namespace GameShelf
             {
                 case WhatsNewFeature.Backups:
                     return OpenBackupPanel;
+                case WhatsNewFeature.ShortcutDrop:
+                    return () => { ClosePanel(); Announce("Drag a desktop shortcut into the library to add it."); };
+                case WhatsNewFeature.Artwork:
+                    return () =>
+                    {
+                        ShowSettings();
+                        if (DrawerContent.Content is SettingsPane settings)
+                            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(settings.FocusBackgroundArtwork));
+                    };
                 default:
-                    return null;
+                    throw new ArgumentOutOfRangeException(nameof(feature));
             }
         }
 
-        private FrameworkElement WhatsNewCard(WhatsNewFeature feature, string previewFile, string title, string description, Action open)
+        private FrameworkElement WhatsNewCard(string previewFile, string title, string description, string actionLabel, Action open)
         {
-            FrameworkElement image = previewFile == null
-                ? WhatsNewPreview(feature)
-                : (FrameworkElement)new Image {
-                    Source = new BitmapImage(new Uri("pack://application:,,,/AppDex;component/Assets/WhatsNew/" + previewFile)),
-                    Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center };
+            var image = new Image {
+                Source = new BitmapImage(new Uri("pack://application:,,,/AppDex;component/Assets/WhatsNew/" + previewFile)),
+                Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center };
             AutomationProperties.SetName(image, title + " preview");
-            var preview = new Border { Width = 128, Height = 78, Margin = new Thickness(0, 0, 11, 0),
+            var preview = new Border { Width = 176, Height = 92, Margin = new Thickness(0, 0, 14, 0),
                 VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(2), Child = image };
             preview.SetResourceReference(BackgroundProperty, "AppPanel");
             preview.SetResourceReference(Border.CornerRadiusProperty, "AppControlCorner");
@@ -91,69 +93,18 @@ namespace GameShelf
             var detail = new TextBlock { Text = description, FontSize = 12, TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 5, 0, 0) };
             detail.SetResourceReference(ForegroundProperty, "AppMuted");
-            var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { heading, detail } };
+            var action = new TextBlock { Text = actionLabel + "  ›", FontSize = 12, FontWeight = FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 7, 0, 0) };
+            action.SetResourceReference(ForegroundProperty, "AppAccentText");
+            var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { heading, detail, action } };
             var content = new DockPanel { Children = { preview, copy } };
-            var padding = new Thickness(12, 10, 12, 12);
-            var margin = new Thickness(4, 0, 4, 8);
-            if (open != null)
-            {
-                var button = new Button { Style = (Style)FindResource("WhatsNewCardButton"), Content = content,
-                    Padding = padding, Margin = margin };
-                AutomationProperties.SetName(button, title);
-                button.Click += delegate { open(); };
-                return button;
-            }
-            return new Border {
-                Style = (Style)FindResource("SettingsCard"), Padding = padding, Margin = margin, Child = content
-            };
-        }
-
-        private FrameworkElement WhatsNewPreview(WhatsNewFeature feature)
-        {
-            var preview = new StackPanel { Width = 180, Margin = new Thickness(5) };
-            TextBlock Label(string text, double size, bool accent = false)
-            {
-                var label = new TextBlock { Text = text, FontSize = size, TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 2, 0, 2) };
-                label.SetResourceReference(ForegroundProperty, accent ? "AppAccentText" : "AppText");
-                return label;
-            }
-            switch (feature)
-            {
-                case WhatsNewFeature.ShortcutDrop:
-                    var plus = Label("+", 38, true);
-                    plus.TextAlignment = TextAlignment.Center;
-                    var dropLabel = Label("Drop to add", 15, true);
-                    dropLabel.TextAlignment = TextAlignment.Center;
-                    var drop = new Border { Padding = new Thickness(10, 3, 10, 8),
-                        BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8),
-                        Child = new StackPanel { Children = { plus, dropLabel } } };
-                    drop.SetResourceReference(Border.BorderBrushProperty, "AppAccent");
-                    drop.SetResourceReference(BackgroundProperty, "AppControl");
-                    preview.Children.Add(drop);
-                    break;
-                case WhatsNewFeature.QuickLaunch:
-                    preview.Children.Add(Label("Quick Launch", 18, true));
-                    preview.Children.Add(Label("Pinned games", 15));
-                    preview.Children.Add(Label("Recently played", 15));
-                    break;
-                case WhatsNewFeature.Artwork:
-                    preview.Children.Add(Label("Cover artwork", 18, true));
-                    preview.Children.Add(Label("Search Steam artwork", 15));
-                    preview.Children.Add(Label("Customize background", 15));
-                    break;
-                case WhatsNewFeature.Library:
-                    preview.Children.Add(Label("Library", 18, true));
-                    preview.Children.Add(Label("Undo removal", 15));
-                    preview.Children.Add(Label("‹   Page 1 of 2   ›", 15));
-                    break;
-                case WhatsNewFeature.Backups:
-                    preview.Children.Add(Label("Backup and restore", 18, true));
-                    preview.Children.Add(Label("✓  Daily backups", 15));
-                    preview.Children.Add(Label("Restore backup", 15));
-                    break;
-            }
-            return new Viewbox { Stretch = Stretch.Uniform, Child = preview, IsHitTestVisible = false };
+            var button = new Button { Style = (Style)FindResource("WhatsNewCardButton"), Content = content,
+                Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(4, 0, 4, 8),
+                Cursor = System.Windows.Input.Cursors.Hand };
+            AutomationProperties.SetName(button, title);
+            AutomationProperties.SetHelpText(button, actionLabel);
+            button.Click += delegate { open(); };
+            return button;
         }
     }
 }

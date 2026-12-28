@@ -51,7 +51,7 @@ namespace GameShelf
 
             void Controls(HighlightPart part)
             {
-                foreach (var control in new FrameworkElement[] { SearchField, SortPicker, SourcePicker, PreviewSortButton,
+                foreach (var control in new FrameworkElement[] { SearchField, SortPicker, ReverseAlphabeticalSortButton, SourcePicker, PreviewSortButton,
                     PreviewSourceButton, ImportButton, AddGameButton, SettingsButton, FullscreenButton, LibraryHome })
                     Add(control, part, look.ControlCorner);
             }

@@ -118,6 +118,7 @@ namespace GameShelf
                 // On larger windows the cards share both heading rows. Reserving their own
                 // column keeps the title and filters compact without covering either one.
                 double filterWidth = SearchField.Width + Math.Max(141, SortPicker.DesiredSize.Width) +
+                    (ReverseAlphabeticalSortButton.Visibility == Visibility.Visible ? ReverseAlphabeticalSortButton.Width : 0) +
                     Math.Max(99, SourcePicker.DesiredSize.Width) +
                     (ImportButton.Visibility == Visibility.Visible ? Math.Max(118, ImportButton.DesiredSize.Width) : 0) +
                     Math.Max(94, AddGameButton.DesiredSize.Width) + 28;

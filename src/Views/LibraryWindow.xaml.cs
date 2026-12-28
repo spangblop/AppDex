@@ -159,6 +159,7 @@ namespace GameShelf
             Width = Math.Min(Width, SystemParameters.WorkArea.Width);
             Height = Math.Min(Height, SystemParameters.WorkArea.Height);
             SortPicker.SelectedIndex = preferences.Sort;
+            RefreshAlphabeticalSort();
             SourcePicker.SelectedIndex = preferences.Source;
             SearchBox.TextChanged += delegate
             {
@@ -170,6 +171,7 @@ namespace GameShelf
             SortPicker.SelectionChanged += delegate
             {
                 preferences.Sort = SortPicker.SelectedIndex;
+                RefreshAlphabeticalSort();
                 if (activeGroupId != null && preferences.Sort != 2) RestoreLibraryScope();
                 ResetLibraryPage();
                 CommitPreferences();
@@ -477,6 +479,21 @@ namespace GameShelf
             }
         }
 
+        private void RefreshAlphabeticalSort()
+        {
+            AlphabeticalSortItem.Content = preferences.AlphabeticalSortDescending ? "Z to A" : "A to Z";
+            ReverseAlphabeticalSortButton.Visibility = preferences.Sort == 4 && !AppBuild.IsPreview ? Visibility.Visible : Visibility.Collapsed;
+            ReverseAlphabeticalSortButton.ToolTip = preferences.AlphabeticalSortDescending ? "Switch to A to Z" : "Switch to Z to A";
+        }
+
+        private void ReverseAlphabeticalSort(object sender, RoutedEventArgs e)
+        {
+            preferences.AlphabeticalSortDescending = !preferences.AlphabeticalSortDescending;
+            RefreshAlphabeticalSort();
+            ResetLibraryPage();
+            CommitPreferences();
+        }
+
         private void FullscreenClick(object sender, RoutedEventArgs e) { ToggleFullscreen(); }
 
         private void ToggleFullscreen()
@@ -627,7 +644,8 @@ namespace GameShelf
                     steamPlaytimes.TryGetValue(game.SteamId, out long steamTicks))
                     ticks = steamTicks;
                 resort |= (preferences.Sort == 0 && game.Launches != launches) ||
-                    (preferences.Sort == 1 && game.PlayTicks / TimeSpan.TicksPerMinute != ticks / TimeSpan.TicksPerMinute);
+                    (preferences.Sort == 1 && game.PlayTicks / TimeSpan.TicksPerMinute != ticks / TimeSpan.TicksPerMinute) ||
+                    (preferences.Sort == 3 && game.LastPlayedTicks != (activity?.LastPlayed ?? 0));
                 playtimeChanged |= game.PlayTicks != ticks;
                 bool active = activity?.Active.Length > 0;
                 layoutChanged |= game.Playing != active || game.Launches != launches;
